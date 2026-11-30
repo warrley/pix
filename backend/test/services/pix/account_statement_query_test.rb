@@ -45,6 +45,7 @@ class Pix::AccountStatementQueryTest < ActiveSupport::TestCase
     # @tx1 -> source=Account1, dest=Account2 -> debit para Account1
     assert_equal @tx1.id, transactions[1][:id]
     assert_equal "debit", transactions[1][:operation_type]
+    assert_equal "bob@example.com", transactions[1][:pix_key_used]
   end
 
   test "should handle pagination correctly" do

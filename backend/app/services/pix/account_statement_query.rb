@@ -54,11 +54,13 @@ module Pix
           amount: Money.format_cents(tx.amount_cents),
           operation_type: is_debit ? "debit" : "credit",
           status: tx.status,
+          pix_key_used: tx.pix_key_used,
           end_to_end_id: tx.end_to_end_id,
           created_at: tx.created_at,
           counterparty: {
             name: counterparty_user&.name,
-            doc_id: mask_doc_id(counterparty_user&.doc_id)
+            doc_id: mask_doc_id(counterparty_user&.doc_id),
+            account_number: counterparty_account&.account_number
           }
         }
       end

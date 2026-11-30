@@ -618,6 +618,9 @@ fun HomeScreen(
                     ReceiptDetailRow("Data e hora", entry.displayDate)
                     val counterpartyLabel = if (entry.isDebit) "Destinatário" else "Remetente"
                     ReceiptDetailRow(counterpartyLabel, entry.counterparty.name ?: "Cliente RuBank")
+                    entry.pixKeyUsed?.takeIf { it.isNotBlank() }?.let {
+                        ReceiptDetailRow("Chave Pix utilizada", it)
+                    }
                     entry.counterparty.docId?.takeIf { it.isNotBlank() }?.let {
                         ReceiptDetailRow("CPF / CNPJ", it)
                     }

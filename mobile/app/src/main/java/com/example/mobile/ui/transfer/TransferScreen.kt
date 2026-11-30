@@ -149,18 +149,28 @@ fun TransferScreen(
 
     val contacts = remember(recentStatement) {
         recentStatement
-            .mapNotNull { it.counterparty.name?.takeIf { n -> n.isNotBlank() } }
-            .distinct()
-            .map { name ->
+            .filter { it.isDebit && (!it.pixKeyUsed.isNullOrBlank() || !it.counterparty.name.isNullOrBlank()) }
+            .distinctBy { it.pixKeyUsed ?: it.counterparty.name }
+            .mapNotNull { entry ->
+                val pixKey = entry.pixKeyUsed?.takeIf { it.isNotBlank() }
+                val name = entry.counterparty.name?.takeIf { it.isNotBlank() } ?: pixKey ?: return@mapNotNull null
+                val effectiveKey = pixKey ?: name
                 val parts = name.trim().split(Regex("\\s+"))
                 val initials = ((parts.firstOrNull()?.take(1) ?: "") + (parts.getOrNull(1)?.take(1) ?: "")).uppercase()
                 ContactItem(
                     initials = initials.ifEmpty { "RB" },
                     name = name,
-                    subtitle = "RUBANK PAGAMENTOS S.A.",
-                    pixKey = name
+                    subtitle = pixKey ?: "RUBANK PAGAMENTOS S.A.",
+                    pixKey = effectiveKey
                 )
             }
+    }
+
+    val onSelectContact: (ContactItem) -> Unit = { contact ->
+        viewModel.onPixKeyChange(contact.pixKey)
+        viewModel.verifyRecipientKey {
+            step = 2
+        }
     }
 
     PixScaffold(
@@ -325,7 +335,7 @@ fun TransferScreen(
                                         modifier = Modifier
                                             .width(96.dp)
                                             .clickable {
-                                                viewModel.onPixKeyChange(contact.pixKey)
+                                                onSelectContact(contact)
                                             }
                                     ) {
                                         Box(
@@ -378,7 +388,7 @@ fun TransferScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            viewModel.onPixKeyChange(contact.pixKey)
+                                            onSelectContact(contact)
                                         }
                                         .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,

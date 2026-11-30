@@ -102,6 +102,7 @@ data class StatementEntry(
     val amount: String,
     @SerialName("operation_type") val operationType: String,
     val status: String,
+    @SerialName("pix_key_used") val pixKeyUsed: String? = null,
     @SerialName("end_to_end_id") val endToEndId: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val counterparty: Counterparty = Counterparty()
