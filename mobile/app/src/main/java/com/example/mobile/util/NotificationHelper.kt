@@ -1,0 +1,112 @@
+package com.example.mobile.util
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.example.mobile.MainActivity
+import com.example.mobile.R
+import java.util.concurrent.atomic.AtomicInteger
+
+object NotificationHelper {
+    const val CHANNEL_ID = "pix_transactions_channel"
+    private const val CHANNEL_NAME = "Transações Pix"
+    private const val CHANNEL_DESC = "Notificações instantâneas de transferências Pix enviadas e recebidas"
+
+    private val notificationIdCounter = AtomicInteger(1000)
+
+    fun createNotificationChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val importance = NotificationManager.IMPORTANCE_HIGH
+            val channel = NotificationChannel(CHANNEL_ID, CHANNEL_NAME, importance).apply {
+                description = CHANNEL_DESC
+                enableVibration(true)
+            }
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.createNotificationChannel(channel)
+        }
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    fun notifyPixSent(
+        context: Context,
+        amountBrl: String,
+        receiverName: String,
+        e2eId: String? = null
+    ) {
+        val title = "Pix enviado com sucesso!"
+        val content = "Transferência de $amountBrl para $receiverName foi concluída."
+        val bigText = if (!e2eId.isNullOrBlank()) {
+            "$content\nID da transação: $e2eId"
+        } else {
+            content
+        }
+        showNotification(context, title, content, bigText)
+    }
+
+    fun notifyPixReceived(
+        context: Context,
+        amountBrl: String,
+        senderName: String
+    ) {
+        val title = "Pix recebido!"
+        val content = "Você recebeu $amountBrl de $senderName na sua conta."
+        showNotification(context, title, content, content)
+    }
+
+    private fun showNotification(
+        context: Context,
+        title: String,
+        contentText: String,
+        bigText: String
+    ) {
+        createNotificationChannel(context)
+
+        if (!hasNotificationPermission(context)) {
+            return
+        }
+
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(contentText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        try {
+            NotificationManagerCompat.from(context).notify(notificationIdCounter.incrementAndGet(), notification)
+        } catch (_: SecurityException) {
+            // Permission denied at runtime
+        }
+    }
+}

@@ -14,8 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,6 +45,7 @@ import com.example.mobile.ui.components.ScreenColumn
 import com.example.mobile.ui.home.HomeViewModel
 import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
+import com.example.mobile.util.PdfReportGenerator
 import com.example.mobile.util.toBrl
 import java.math.BigDecimal
 import kotlin.math.roundToInt
@@ -56,6 +64,7 @@ fun FinancialSummaryScreen(
 ) {
     val homeState by homeViewModel.uiState.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val account = homeState.accounts.firstOrNull { it.id == accountId } ?: homeState.selectedAccount
 
     val credits = homeState.statement
@@ -269,6 +278,30 @@ fun FinancialSummaryScreen(
                         }
                     }
                 }
+            }
+
+            // Button to export statement PDF report
+            Button(
+                onClick = {
+                    try {
+                        val file = PdfReportGenerator.generateStatementPdf(
+                            context = context,
+                            accountNumber = account?.accountNumber.orEmpty(),
+                            balanceBrl = balance.toBrl(),
+                            totalCreditsBrl = credits.toBrl(),
+                            totalDebitsBrl = debits.toBrl(),
+                            entries = homeState.statement
+                        )
+                        PdfReportGenerator.sharePdf(context, file, "Relatório Financeiro - Conta ${account?.accountNumber}")
+                    } catch (_: Exception) {}
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(50),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+            ) {
+                Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Exportar relatório em PDF", color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
     }

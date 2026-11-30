@@ -30,3 +30,15 @@ fun normalizePhone(raw: String): String {
     if (digits.isEmpty()) return ""
     return if (raw.trim().startsWith("+")) "+$digits" else "+55$digits"
 }
+
+val com.example.mobile.model.StatementEntry.displayDate: String
+    get() {
+        val raw = createdAt ?: return "Data não informada"
+        return try {
+            val instant = java.time.Instant.parse(raw)
+            val zonedDateTime = instant.atZone(java.time.ZoneId.of("America/Sao_Paulo"))
+            java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").format(zonedDateTime)
+        } catch (_: Exception) {
+            raw.take(10)
+        }
+    }

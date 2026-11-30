@@ -70,6 +70,11 @@ import com.example.mobile.ui.components.ErrorText
 import com.example.mobile.ui.components.PixScaffold
 import com.example.mobile.ui.components.ScreenColumn
 import com.example.mobile.ui.theme.RuGreen
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
+import com.example.mobile.util.NotificationHelper
+import com.example.mobile.util.PdfReportGenerator
 import com.example.mobile.util.parseAmountInput
 import com.example.mobile.util.toBrl
 
@@ -102,9 +107,21 @@ fun TransferScreen(
     )
     val state by viewModel.uiState.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
 
     var step by remember { mutableIntStateOf(1) }
     var showDetails by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.receipt) {
+        state.receipt?.let { r ->
+            NotificationHelper.notifyPixSent(
+                context = context,
+                amountBrl = r.amount.toBrl(),
+                receiverName = r.receiver.userName,
+                e2eId = r.endToEndId
+            )
+        }
+    }
 
     LaunchedEffect(initialKey, initialAmount) {
         if (initialAmount.isNotBlank() && state.amount.isBlank()) {
@@ -155,6 +172,57 @@ fun TransferScreen(
         if (receipt != null) {
             ScreenColumn(padding) {
                 ReceiptCard(receipt)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val text = buildString {
+                                appendLine("=== COMPROVANTE PIX - RUBANK ===")
+                                appendLine("Valor: ${receipt.amount.toBrl()}")
+                                appendLine("Para: ${receipt.receiver.userName}")
+                                appendLine("Conta destino: ${receipt.receiver.accountNumber}")
+                                appendLine("Status: ${receipt.status}")
+                                receipt.endToEndId?.let { appendLine("ID Transação (E2E): $it") }
+                                appendLine("================================")
+                            }
+                            PdfReportGenerator.shareText(context, text, "Compartilhar Comprovante Pix")
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Compartilhar", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            try {
+                                val pdfFile = PdfReportGenerator.generateReceiptPdf(
+                                    context = context,
+                                    isDebit = true,
+                                    amountBrl = receipt.amount.toBrl(),
+                                    counterpartyName = receipt.receiver.userName,
+                                    counterpartyAccount = receipt.receiver.accountNumber,
+                                    e2eId = receipt.endToEndId,
+                                    status = receipt.status
+                                )
+                                PdfReportGenerator.sharePdf(context, pdfFile, "Comprovante Pix - ${receipt.amount.toBrl()}")
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Salvar PDF", color = Color.White, fontSize = 13.sp)
+                    }
+                }
+
                 Button(
                     onClick = {
                         step = 1

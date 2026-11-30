@@ -12,8 +12,10 @@ import com.example.mobile.model.UserResponse
 import com.example.mobile.repository.AccountRepository
 import com.example.mobile.repository.AuthRepository
 import com.example.mobile.repository.TransferRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -42,6 +44,12 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState(user = authRepository.session.value?.user))
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private val knownTransactionIds = mutableSetOf<Long>()
+    private var isFirstStatementLoad = true
+
+    private val _incomingTransferEvents = MutableSharedFlow<StatementEntry>(extraBufferCapacity = 10)
+    val incomingTransferEvents = _incomingTransferEvents.asSharedFlow()
+
     fun refresh() {
         val user = authRepository.session.value?.user ?: return
         _uiState.update { it.copy(user = user, isLoading = true, error = null) }
@@ -56,6 +64,8 @@ class HomeViewModel(
     }
 
     fun selectAccount(id: Long) {
+        knownTransactionIds.clear()
+        isFirstStatementLoad = true
         _uiState.update { it.copy(selectedAccountId = id, statement = emptyList()) }
         loadStatement()
     }
@@ -108,6 +118,14 @@ class HomeViewModel(
             transferRepository.statement(account.id)
                 .onSuccess { entries ->
                     val visibleEntries = entries.filter { it.status != "failed" }
+
+                    if (!isFirstStatementLoad) {
+                        val newReceived = visibleEntries.filter { !it.isDebit && it.id !in knownTransactionIds }
+                        newReceived.forEach { _incomingTransferEvents.tryEmit(it) }
+                    }
+                    isFirstStatementLoad = false
+                    knownTransactionIds.addAll(visibleEntries.map { it.id })
+
                     // Ignore the answer if the user switched accounts meanwhile.
                     _uiState.update { if (it.selectedAccount?.id == account.id) it.copy(statement = visibleEntries) else it }
                 }

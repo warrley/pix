@@ -40,6 +40,11 @@ class AppContainer {
 
 class PixApplication : Application() {
     val container: AppContainer by lazy { AppContainer() }
+
+    override fun onCreate() {
+        super.onCreate()
+        com.example.mobile.util.NotificationHelper.createNotificationChannel(this)
+    }
 }
 
 fun CreationExtras.container(): AppContainer =

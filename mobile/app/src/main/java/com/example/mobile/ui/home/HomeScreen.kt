@@ -34,6 +34,9 @@ import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Pix
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Visibility
@@ -70,6 +73,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,7 +89,11 @@ import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
 import com.example.mobile.ui.theme.RuRubyDark
 import com.example.mobile.ui.theme.RuRubyRed
+import com.example.mobile.util.NotificationHelper
+import com.example.mobile.util.PdfReportGenerator
+import com.example.mobile.util.displayDate
 import com.example.mobile.util.toBrl
+import java.math.BigDecimal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,9 +108,20 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsState()
     var showProfileSheet by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
+    var selectedEntryForReceipt by remember { mutableStateOf<StatementEntry?>(null) }
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
 
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+        viewModel.incomingTransferEvents.collect { incoming ->
+            NotificationHelper.notifyPixReceived(
+                context = context,
+                amountBrl = incoming.amount.toBrl(),
+                senderName = incoming.counterparty.name ?: "Cliente RuBank"
+            )
+        }
+    }
 
     val selectedAccount = state.selectedAccount
 
@@ -246,12 +265,41 @@ fun HomeScreen(
                     HorizontalDivider(color = colors.outline)
 
                     // Extrato / Movimentações
-                    Text(
-                        text = "Histórico de movimentações",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Histórico de movimentações",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (state.statement.isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    try {
+                                        val credits = state.statement.filter { !it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                        val debits = state.statement.filter { it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                        val file = PdfReportGenerator.generateStatementPdf(
+                                            context = context,
+                                            accountNumber = state.selectedAccount?.accountNumber.orEmpty(),
+                                            balanceBrl = state.selectedAccount?.balanceAmount?.toBrl() ?: "R$ 0,00",
+                                            totalCreditsBrl = credits.toBrl(),
+                                            totalDebitsBrl = debits.toBrl(),
+                                            entries = state.statement
+                                        )
+                                        PdfReportGenerator.sharePdf(context, file, "Extrato RuBank - Conta ${state.selectedAccount?.accountNumber}")
+                                    } catch (_: Exception) {}
+                                }
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Extrato PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
 
                     if (state.statement.isEmpty()) {
                         Text(
@@ -261,7 +309,7 @@ fun HomeScreen(
                         )
                     } else {
                         state.statement.forEach { entry ->
-                            StatementRow(entry)
+                            StatementRow(entry, onClick = { selectedEntryForReceipt = entry })
                         }
                     }
                 }
@@ -447,6 +495,137 @@ fun HomeScreen(
                 }
             }
         )
+    }
+
+    if (selectedEntryForReceipt != null) {
+        val entry = selectedEntryForReceipt!!
+        ModalBottomSheet(
+            onDismissRequest = { selectedEntryForReceipt = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Comprovante Pix",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface
+                    )
+                    IconButton(onClick = { selectedEntryForReceipt = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Fechar")
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.background, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = if (entry.isDebit) "Transferência enviada" else "Transferência recebida",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                    Text(
+                        text = (if (entry.isDebit) "- " else "+ ") + entry.amount.toBrl(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (entry.isDebit) RuCoralRed else RuGreen,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Status: ${entry.status}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = RuGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ReceiptDetailRow("Data e hora", entry.displayDate)
+                    val counterpartyLabel = if (entry.isDebit) "Destinatário" else "Remetente"
+                    ReceiptDetailRow(counterpartyLabel, entry.counterparty.name ?: "Cliente RuBank")
+                    entry.counterparty.docId?.takeIf { it.isNotBlank() }?.let {
+                        ReceiptDetailRow("CPF / CNPJ", it)
+                    }
+                    entry.counterparty.accountNumber?.takeIf { it.isNotBlank() }?.let {
+                        ReceiptDetailRow("Conta", it)
+                    }
+                    ReceiptDetailRow("Instituição", "RuBank Instituição de Pagamento S.A.")
+                    val e2e = entry.endToEndId ?: "E${entry.id}RUBANK"
+                    ReceiptDetailRow("ID da Transação", e2e)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val text = buildString {
+                                appendLine("=== COMPROVANTE PIX - RUBANK ===")
+                                appendLine("Tipo: ${if (entry.isDebit) "Transferência Enviada" else "Transferência Recebida"}")
+                                appendLine("Valor: ${entry.amount.toBrl()}")
+                                appendLine("Data: ${entry.displayDate}")
+                                val label = if (entry.isDebit) "Destinatário" else "Remetente"
+                                appendLine("$label: ${entry.counterparty.name ?: "Cliente RuBank"}")
+                                entry.counterparty.docId?.let { appendLine("Documento: $it") }
+                                entry.counterparty.accountNumber?.let { appendLine("Conta: $it") }
+                                appendLine("ID Transação: ${entry.endToEndId ?: entry.id}")
+                                appendLine("Status: ${entry.status}")
+                                appendLine("================================")
+                            }
+                            PdfReportGenerator.shareText(context, text, "Compartilhar Comprovante")
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Compartilhar", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            try {
+                                val pdf = PdfReportGenerator.generateReceiptPdf(
+                                    context = context,
+                                    isDebit = entry.isDebit,
+                                    amountBrl = entry.amount.toBrl(),
+                                    counterpartyName = entry.counterparty.name ?: "Cliente RuBank",
+                                    counterpartyAccount = entry.counterparty.accountNumber,
+                                    myAccount = state.selectedAccount?.accountNumber,
+                                    e2eId = entry.endToEndId ?: "E${entry.id}RUBANK",
+                                    timestamp = entry.displayDate,
+                                    status = entry.status
+                                )
+                                PdfReportGenerator.sharePdf(context, pdf, "Comprovante Pix - ${entry.amount.toBrl()}")
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Exportar PDF", color = Color.White, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 }
 
@@ -793,9 +972,16 @@ private fun EmptyAccountCard(
 }
 
 @Composable
-private fun StatementRow(entry: StatementEntry) {
+private fun StatementRow(
+    entry: StatementEntry,
+    onClick: () -> Unit = {}
+) {
     val colors = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -844,6 +1030,19 @@ private fun StatementRow(entry: StatementEntry) {
             )
         }
         HorizontalDivider(color = colors.outline)
+    }
+}
+
+@Composable
+private fun ReceiptDetailRow(label: String, value: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        Text(text = value, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, fontWeight = FontWeight.SemiBold)
     }
 }
 
