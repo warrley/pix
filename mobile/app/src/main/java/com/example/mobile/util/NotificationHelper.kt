@@ -19,8 +19,20 @@ object NotificationHelper {
     const val CHANNEL_ID = "pix_transactions_channel"
     private const val CHANNEL_NAME = "Transações Pix"
     private const val CHANNEL_DESC = "Notificações instantâneas de transferências Pix enviadas e recebidas"
+    private const val PREFS_NAME = "pix_notification_prefs"
+    private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
 
     private val notificationIdCounter = AtomicInteger(1000)
+
+    fun areNotificationsEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+    }
+
+    fun setNotificationsEnabled(context: Context, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+    }
 
     fun createNotificationChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -77,6 +89,10 @@ object NotificationHelper {
         contentText: String,
         bigText: String
     ) {
+        if (!areNotificationsEnabled(context)) {
+            return
+        }
+
         createNotificationChannel(context)
 
         if (!hasNotificationPermission(context)) {

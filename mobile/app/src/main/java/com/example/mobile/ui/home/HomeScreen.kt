@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Pix
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingBag
@@ -55,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -159,7 +162,9 @@ fun HomeScreen(
             HomeHeroHeader(
                 userName = state.user?.name?.substringBefore(' ').orEmpty(),
                 isBalanceVisible = state.isBalanceVisible,
+                isNotificationsEnabled = NotificationHelper.areNotificationsEnabled(context),
                 onAvatarClick = { showProfileSheet = true },
+                onNotificationsClick = { showProfileSheet = true },
                 onToggleBalance = viewModel::toggleBalanceVisibility,
                 onHelpClick = { onOpenUnderDevelopment("Ajuda") },
                 onSecurityClick = { onOpenUnderDevelopment("Central de Segurança") },
@@ -455,6 +460,62 @@ fun HomeScreen(
 
                 HorizontalDivider(color = colors.outline)
 
+                Text(
+                    text = "Preferências de Notificação",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                var notificationsActive by remember {
+                    mutableStateOf(NotificationHelper.areNotificationsEnabled(context))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceVariant)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = if (notificationsActive) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                            contentDescription = null,
+                            tint = if (notificationsActive) colors.primary else colors.onSurfaceVariant,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column {
+                            Text(
+                                text = "Notificações no app",
+                                color = colors.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = if (notificationsActive) "Avisar sobre Pix enviado e recebido" else "Notificações desativadas",
+                                color = colors.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = notificationsActive,
+                        onCheckedChange = { isChecked ->
+                            notificationsActive = isChecked
+                            NotificationHelper.setNotificationsEnabled(context, isChecked)
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = colors.outline)
+
                 // Logout button inside Profile
                 TextButton(
                     onClick = {
@@ -633,7 +694,9 @@ fun HomeScreen(
 private fun HomeHeroHeader(
     userName: String,
     isBalanceVisible: Boolean,
+    isNotificationsEnabled: Boolean,
     onAvatarClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
     onToggleBalance: () -> Unit,
     onHelpClick: () -> Unit,
     onSecurityClick: () -> Unit,
@@ -685,6 +748,13 @@ private fun HomeHeroHeader(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onNotificationsClick) {
+                    Icon(
+                        imageVector = if (isNotificationsEnabled) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                        contentDescription = "Configurar notificações",
+                        tint = Color.White
+                    )
+                }
                 IconButton(onClick = onToggleBalance) {
                     Icon(
                         imageVector = if (isBalanceVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
