@@ -19,8 +19,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -50,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,10 +67,12 @@ import com.example.mobile.ui.components.ScreenColumn
 import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
 import com.example.mobile.ui.theme.RuWarning
+import com.example.mobile.util.PdfReportGenerator
 import com.example.mobile.util.formatIsoDateToBr
 import com.example.mobile.util.formatIsoTimestampToBr
 import com.example.mobile.util.toBrl
 import com.example.mobile.util.utcMillisToIsoDate
+import java.math.BigDecimal
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,6 +88,7 @@ fun TransactionHistoryScreen(
     )
     val state by viewModel.uiState.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
 
     var selectedEntry by remember { mutableStateOf<StatementEntry?>(null) }
     var showRefundForm by remember { mutableStateOf(false) }
@@ -96,12 +102,41 @@ fun TransactionHistoryScreen(
         }
 
         ScreenColumn(padding) {
-            Text(
-                text = "Histórico de movimentações",
-                color = colors.onBackground,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Histórico de movimentações",
+                    color = colors.onBackground,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                if (state.entries.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            try {
+                                val credits = state.entries.filter { !it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                val debits = state.entries.filter { it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                val file = PdfReportGenerator.generateStatementPdf(
+                                    context = context,
+                                    accountNumber = accountId.toString(),
+                                    balanceBrl = accountBalance.toBrl(),
+                                    totalCreditsBrl = credits.toBrl(),
+                                    totalDebitsBrl = debits.toBrl(),
+                                    entries = state.entries
+                                )
+                                PdfReportGenerator.sharePdf(context, file, "Extrato RuBank - Conta $accountId")
+                            } catch (_: Exception) {}
+                        }
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Extrato PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
             // Current balance summary card (Nubank style)
             Card(
@@ -270,6 +305,62 @@ fun TransactionHistoryScreen(
                 }
                 entry.endToEndId?.takeIf { it.isNotBlank() }?.let {
                     DetailLine("ID E2E", it)
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val text = buildString {
+                                appendLine("=== COMPROVANTE PIX - RUBANK ===")
+                                appendLine("Tipo: ${if (entry.isDebit) "Transferência Enviada" else "Transferência Recebida"}")
+                                appendLine("Valor: ${entry.amount.toBrl()}")
+                                entry.createdAt?.let { appendLine("Data: ${formatIsoTimestampToBr(it)}") }
+                                val label = if (entry.isDebit) "Destinatário" else "Remetente"
+                                appendLine("$label: ${entry.counterparty.name ?: "Cliente RuBank"}")
+                                entry.counterparty.docId?.let { appendLine("Documento: $it") }
+                                entry.counterparty.accountNumber?.let { appendLine("Conta: $it") }
+                                appendLine("ID Transação: ${entry.endToEndId ?: entry.id}")
+                                appendLine("Status: ${entry.status}")
+                                appendLine("================================")
+                            }
+                            PdfReportGenerator.shareText(context, text, "Compartilhar Comprovante")
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Compartilhar", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            try {
+                                val pdf = PdfReportGenerator.generateReceiptPdf(
+                                    context = context,
+                                    isDebit = entry.isDebit,
+                                    amountBrl = entry.amount.toBrl(),
+                                    counterpartyName = entry.counterparty.name ?: "Cliente RuBank",
+                                    counterpartyAccount = entry.counterparty.accountNumber,
+                                    myAccount = accountId.toString(),
+                                    e2eId = entry.endToEndId ?: "E${entry.id}RUBANK",
+                                    timestamp = formatIsoTimestampToBr(entry.createdAt),
+                                    status = entry.status
+                                )
+                                PdfReportGenerator.sharePdf(context, pdf, "Comprovante Pix - ${entry.amount.toBrl()}")
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Exportar PDF", color = Color.White, fontSize = 13.sp)
+                    }
                 }
 
                 if (entry.status == "completed") {
