@@ -13,7 +13,19 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.example.mobile.MainActivity
 import com.example.mobile.R
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class AppNotificationItem(
+    val id: String,
+    val title: String,
+    val message: String,
+    val timestamp: Long = System.currentTimeMillis(),
+    val type: String = "general"
+)
 
 object NotificationHelper {
     const val CHANNEL_ID = "pix_transactions_channel"
@@ -21,6 +33,30 @@ object NotificationHelper {
     private const val CHANNEL_DESC = "Notificações instantâneas de transferências Pix enviadas e recebidas"
     private const val PREFS_NAME = "pix_notification_prefs"
     private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+    private const val KEY_NOTIFICATION_LIST = "notification_history_json"
+    private const val MAX_STORED_NOTIFICATIONS = 30
+
+    fun getNotifications(context: Context): List<AppNotificationItem> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_NOTIFICATION_LIST, null) ?: return emptyList()
+        return runCatching {
+            Json.decodeFromString<List<AppNotificationItem>>(raw)
+        }.getOrDefault(emptyList())
+    }
+
+    fun addNotification(context: Context, item: AppNotificationItem) {
+        val current = getNotifications(context).toMutableList()
+        current.add(0, item)
+        val trimmed = current.take(MAX_STORED_NOTIFICATIONS)
+        val json = Json.encodeToString(trimmed)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_NOTIFICATION_LIST, json).apply()
+    }
+
+    fun clearNotifications(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().remove(KEY_NOTIFICATION_LIST).apply()
+    }
 
     private val notificationIdCounter = AtomicInteger(1000)
 
@@ -70,7 +106,7 @@ object NotificationHelper {
         } else {
             content
         }
-        showNotification(context, title, content, bigText)
+        showNotification(context, title, content, bigText, "sent")
     }
 
     fun notifyPixReceived(
@@ -80,7 +116,7 @@ object NotificationHelper {
     ) {
         val title = "Pix recebido!"
         val content = "Você recebeu $amountBrl de $senderName na sua conta."
-        showNotification(context, title, content, content)
+        showNotification(context, title, content, content, "received")
     }
 
     fun notifyPixRefunded(
@@ -94,7 +130,7 @@ object NotificationHelper {
         } else {
             "O estorno no valor de $amountBrl foi concluído com sucesso."
         }
-        showNotification(context, title, content, content)
+        showNotification(context, title, content, content, "refund")
     }
 
     fun notifyAccountFraudBlocked(
@@ -103,15 +139,27 @@ object NotificationHelper {
     ) {
         val title = "Alerta de Segurança RuBank"
         val content = "A conta $accountNumber foi bloqueada preventivamente por suspeita de fraude."
-        showNotification(context, title, content, content)
+        showNotification(context, title, content, content, "security")
     }
 
     private fun showNotification(
         context: Context,
         title: String,
         contentText: String,
-        bigText: String
+        bigText: String,
+        type: String = "general"
     ) {
+        // Record in internal app history regardless of system push settings
+        addNotification(
+            context,
+            AppNotificationItem(
+                id = UUID.randomUUID().toString(),
+                title = title,
+                message = contentText,
+                type = type
+            )
+        )
+
         if (!areNotificationsEnabled(context)) {
             return
         }

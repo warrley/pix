@@ -141,6 +141,22 @@ data class StatementResponse(val transactions: List<StatementEntry> = emptyList(
 data class RefundRequest(val reason: String)
 
 @Serializable
+data class RefundResponse(
+    @SerialName("refund_request") val refundRequest: RefundRequestInfo? = null,
+    val transaction: TransferReceipt? = null,
+    val message: String? = null
+)
+
+@Serializable
+data class RefundRequestInfo(
+    val id: Long = 0L,
+    @SerialName("transaction_id") val transactionId: Long = 0L,
+    val status: String = "pending",
+    val category: String? = null,
+    val reason: String? = null
+)
+
+@Serializable
 data class ScheduledTransferResponse(
     val id: Long,
     @SerialName("account_id") val accountId: Long,

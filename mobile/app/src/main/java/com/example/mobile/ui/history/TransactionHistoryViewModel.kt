@@ -168,7 +168,7 @@ class TransactionHistoryViewModel(
                         current.copy(
                             entries = current.entries.map { if (it.id == entry.id) updated else it },
                             isRefunding = false,
-                            message = "Estorno realizado com sucesso!"
+                            message = "Solicitação de estorno enviada com sucesso para análise!"
                         )
                     }
                     onSuccess(updated)

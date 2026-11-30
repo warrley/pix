@@ -35,7 +35,7 @@ internal suspend fun <T> executeApiRequest(
     try {
         val response = request()
         when (response.status) {
-            HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.NoContent -> onSuccess(response)
+            HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.Accepted, HttpStatusCode.NoContent -> onSuccess(response)
             HttpStatusCode.NotFound -> Result.failure(notFound())
             HttpStatusCode.Unauthorized ->
                 Result.failure(UnauthorizedException(response.errorMessage() ?: "Sessão expirada. Faça login novamente."))

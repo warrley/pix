@@ -37,7 +37,9 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Visibility
@@ -94,8 +96,10 @@ import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
 import com.example.mobile.ui.theme.RuRubyDark
 import com.example.mobile.ui.theme.RuRubyRed
+import com.example.mobile.ui.theme.RuWarning
 import com.example.mobile.util.BiometricAuthHelper
 import com.example.mobile.util.NotificationHelper
+import com.example.mobile.util.formatIsoTimestampToBr
 import com.example.mobile.util.toBrl
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,6 +116,7 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var showProfileSheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     var showEnableBiometricDialog by remember { mutableStateOf(false) }
     var biometricPassword by remember { mutableStateOf("") }
@@ -190,7 +195,7 @@ fun HomeScreen(
                 isBalanceVisible = state.isBalanceVisible,
                 isNotificationsEnabled = NotificationHelper.areNotificationsEnabled(context),
                 onAvatarClick = { showProfileSheet = true },
-                onNotificationsClick = { showProfileSheet = true },
+                onNotificationsClick = { showNotificationsSheet = true },
                 onToggleBalance = viewModel::toggleBalanceVisibility,
                 onHelpClick = { onOpenUnderDevelopment("Ajuda") },
                 onSecurityClick = { onOpenUnderDevelopment("Central de Segurança") },
@@ -298,6 +303,178 @@ fun HomeScreen(
             }
         }
     }
+    }
+
+    if (showNotificationsSheet) {
+        val notifications = remember(showNotificationsSheet) {
+            NotificationHelper.getNotifications(context)
+        }
+        var currentNotifications by remember { mutableStateOf(notifications) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showNotificationsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = colors.primary
+                        )
+                        Text(
+                            text = "Notificações",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface
+                        )
+                    }
+                    if (currentNotifications.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                NotificationHelper.clearNotifications(context)
+                                currentNotifications = emptyList()
+                            }
+                        ) {
+                            Text("Limpar", color = colors.primary, fontSize = 13.sp)
+                        }
+                    }
+                }
+
+                if (currentNotifications.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsNone,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "Nenhuma notificação recente",
+                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Você será avisado sobre transferências e avisos da sua conta aqui.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        currentNotifications.forEach { item ->
+                            val iconColor = when (item.type) {
+                                "received" -> RuGreen
+                                "sent" -> colors.primary
+                                "refund" -> RuWarning
+                                "security" -> RuCoralRed
+                                else -> colors.onSurfaceVariant
+                            }
+                            val dateStr = formatIsoTimestampToBr(
+                                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).format(java.util.Date(item.timestamp))
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(iconColor.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = when (item.type) {
+                                            "received" -> Icons.AutoMirrored.Filled.CompareArrows
+                                            "sent" -> Icons.AutoMirrored.Filled.CompareArrows
+                                            "refund" -> Icons.Default.Replay
+                                            "security" -> Icons.Outlined.VerifiedUser
+                                            else -> Icons.Default.Notifications
+                                        },
+                                        contentDescription = null,
+                                        tint = iconColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = colors.onSurface
+                                        )
+                                        Text(
+                                            text = dateStr,
+                                            fontSize = 11.sp,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = item.message,
+                                        fontSize = 13.sp,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = colors.outline)
+
+                TextButton(
+                    onClick = {
+                        showNotificationsSheet = false
+                        showProfileSheet = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Configurar preferências de notificação", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 
     // Profile & Account Management ModalBottomSheet (Criar conta, Alternar conta, Encerrar conta, Logout)

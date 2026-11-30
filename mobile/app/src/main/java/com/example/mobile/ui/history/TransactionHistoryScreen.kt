@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -40,9 +41,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,48 +98,75 @@ fun TransactionHistoryScreen(
     var refundReason by remember { mutableStateOf("") }
     var showDateRangePicker by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        viewModel.load()
+    }
+
     PixScaffold(title = "", onBack = onBack) { padding ->
         if (state.isLoading && state.entries.isEmpty()) {
             LoadingBox()
             return@PixScaffold
         }
 
-        ScreenColumn(padding) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Histórico de movimentações",
-                    color = colors.onBackground,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                if (state.entries.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            try {
-                                val credits = state.entries.filter { !it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
-                                val debits = state.entries.filter { it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
-                                val file = PdfReportGenerator.generateStatementPdf(
-                                    context = context,
-                                    accountNumber = accountId.toString(),
-                                    balanceBrl = accountBalance.toBrl(),
-                                    totalCreditsBrl = credits.toBrl(),
-                                    totalDebitsBrl = debits.toBrl(),
-                                    entries = state.entries
-                                )
-                                PdfReportGenerator.sharePdf(context, file, "Extrato RuBank - Conta $accountId")
-                            } catch (_: Exception) {}
+        PullToRefreshBox(
+            isRefreshing = state.isLoading,
+            onRefresh = viewModel::load,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            ScreenColumn(padding) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Histórico de movimentações",
+                        color = colors.onBackground,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    if (state.entries.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    val credits = state.entries.filter { !it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                    val debits = state.entries.filter { it.isDebit }.fold(BigDecimal.ZERO) { acc, tx -> acc + (tx.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO) }
+                                    val file = PdfReportGenerator.generateStatementPdf(
+                                        context = context,
+                                        accountNumber = accountId.toString(),
+                                        balanceBrl = accountBalance.toBrl(),
+                                        totalCreditsBrl = credits.toBrl(),
+                                        totalDebitsBrl = debits.toBrl(),
+                                        entries = state.entries
+                                    )
+                                    PdfReportGenerator.sharePdf(context, file, "Extrato RuBank - Conta $accountId")
+                                } catch (_: Exception) {}
+                            },
+                            shape = RoundedCornerShape(50),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier.height(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = colors.primary
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Extrato PDF",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                                maxLines = 1
+                            )
                         }
-                    ) {
-                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Extrato PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
-            }
 
             // Current balance summary card (Nubank style)
             Card(
@@ -263,6 +293,7 @@ fun TransactionHistoryScreen(
             Spacer(Modifier.height(16.dp))
         }
     }
+}
 
     // Transaction Details & Refund Bottom Sheet
     selectedEntry?.let { entry ->
@@ -619,6 +650,8 @@ private fun DetailLine(label: String, value: String) {
 private fun statusLabel(status: String): String = when (status) {
     "completed" -> "Concluída"
     "refunded" -> "Estornada"
+    "refund_requested" -> "Estorno em análise"
+    "in_review" -> "Em análise"
     "cancelled" -> "Cancelada"
     "processing" -> "Processando"
     "failed" -> "Falhou"

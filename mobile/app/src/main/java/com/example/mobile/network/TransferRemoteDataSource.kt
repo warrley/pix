@@ -1,6 +1,8 @@
 package com.example.mobile.network
 
+import com.example.mobile.model.ApiResponse
 import com.example.mobile.model.RefundRequest
+import com.example.mobile.model.RefundResponse
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.model.StatementResponse
 import com.example.mobile.model.TransferBody
@@ -75,6 +77,23 @@ class KtorTransferRemoteDataSource(
                     setBody(RefundRequest(reason))
                 }
             },
-            onSuccess = { it.unwrap("Erro ao estornar transação") }
+            onSuccess = { response ->
+                val parsed = runCatching {
+                    val envelope = response.body<ApiResponse<RefundResponse>>()
+                    envelope.data?.transaction ?: envelope.data?.let {
+                        TransferReceipt(
+                            id = transactionId,
+                            amount = "0.00",
+                            status = "refund_requested"
+                        )
+                    }
+                }.getOrNull()
+
+                if (parsed != null) {
+                    Result.success(parsed)
+                } else {
+                    response.unwrap<TransferReceipt>("Erro ao estornar transação")
+                }
+            }
         )
 }
