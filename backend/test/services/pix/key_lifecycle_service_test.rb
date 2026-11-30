@@ -152,6 +152,18 @@ class Pix::KeyLifecycleServiceTest < ActiveSupport::TestCase
     assert_equal "active", unblocked.reload.status
   end
 
+  test "successfully suspends an active key and rejects already suspended or cancelled keys" do
+    active_key = PixKey.create!(account: @account, key_type: "email", key_value: "active_suspend@example.com", status: :active)
+
+    result = Pix::KeyLifecycleService.suspend(active_key)
+    assert result.success?
+    assert_equal "suspended", active_key.reload.status
+
+    again = Pix::KeyLifecycleService.suspend(active_key)
+    assert_not again.success?
+    assert_equal "Only active keys can be suspended", again.error
+  end
+
   test "successfully reassociates an active key to another account of the same user" do
     target_account = Account.create!(user: @user, balance: 100.0, status: "active")
     active_key = PixKey.create!(account: @account, key_type: "email", key_value: "portability@example.com", status: :active)

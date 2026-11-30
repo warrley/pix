@@ -2,11 +2,11 @@ module Api
   module V1
     class PixKeysController < ApplicationController
       before_action :set_account, only: [ :create, :index ]
-      before_action :set_pix_key, only: [ :destroy, :unblock, :reassociate ]
-      before_action -> { require_api_scope!("pix_keys:write") }, only: [ :create, :destroy, :unblock, :reassociate ]
+      before_action :set_pix_key, only: [ :destroy, :suspend, :unblock, :reassociate ]
+      before_action -> { require_api_scope!("pix_keys:write") }, only: [ :create, :destroy, :suspend, :unblock, :reassociate ]
       before_action -> { require_api_scope!("pix_keys:read") }, only: [ :index, :lookup ]
       before_action -> { authorize_account!(@account) }, only: [ :create, :index ]
-      before_action -> { authorize_account!(@pix_key.account) }, only: [ :destroy, :unblock, :reassociate ]
+      before_action -> { authorize_account!(@pix_key.account) }, only: [ :destroy, :suspend, :unblock, :reassociate ]
 
       def lookup
         raw_key = params[:key].to_s.strip
@@ -55,8 +55,8 @@ module Api
       end
 
       def index
-        active_keys = @account.pix_keys.where(status: "active")
-        render_success(active_keys)
+        keys = @account.pix_keys.where(status: %w[active suspended]).order(:id)
+        render_success(keys)
       end
 
       def destroy
@@ -66,6 +66,16 @@ module Api
         else
           Observability::Metrics.record_pix_key_operation(operation: "cancel", key_type: @pix_key.key_type, status: "failure")
           render_error(@pix_key.errors.to_hash)
+        end
+      end
+
+      def suspend
+        result = Pix::KeyLifecycleService.suspend(@pix_key)
+
+        if result.success?
+          render_success(result.pix_key)
+        else
+          render_error(result.error)
         end
       end
 
@@ -106,16 +116,16 @@ module Api
         params.require(:pix_key).permit(:key_type, :key_value)
       end
 
+      def reassociate_account_id
+        params[:account_id].presence || params.dig(:pix_key, :account_id)
+      end
+
       def normalize_lookup_key(value)
         digits = value.gsub(/\D/, "")
         return "+55#{digits}" if digits.length.in?([ 10, 11 ]) && value.start_with?("(")
         return digits if [ 11, 14 ].include?(digits.length) && !value.include?("@") && !value.start_with?("+")
 
         value.downcase
-      end
-
-      def reassociate_account_id
-        params[:account_id].presence || params.dig(:pix_key, :account_id)
       end
     end
   end

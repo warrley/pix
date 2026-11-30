@@ -4,6 +4,17 @@ module Pix
 
     Result = Struct.new(:success?, :pix_key, :error, keyword_init: true)
 
+    def self.suspend(pix_key)
+      new(pix_key).suspend
+    end
+
+    def self.suspend!(pix_key)
+      result = suspend(pix_key)
+      raise Error, result.error unless result.success?
+
+      result.pix_key
+    end
+
     def self.unblock(pix_key)
       result = new(pix_key).unblock
       key_type = result.pix_key&.key_type || (pix_key.is_a?(PixKey) ? pix_key.key_type : nil)
@@ -35,6 +46,35 @@ module Pix
 
     def initialize(pix_key)
       @pix_key = pix_key.is_a?(PixKey) ? pix_key : PixKey.find_by(id: pix_key)
+    end
+
+    def suspend
+      return Result.new(success?: false, pix_key: nil, error: "Record not found") unless @pix_key
+      return Result.new(success?: false, pix_key: @pix_key, error: "Only active keys can be suspended") unless @pix_key.active?
+
+      account = @pix_key.account
+      account_error = validate_account_usable(account)
+      return Result.new(success?: false, pix_key: @pix_key, error: account_error) if account_error
+
+      ActiveRecord::Base.transaction do
+        @pix_key.lock!
+        account.lock!
+
+        unless @pix_key.active?
+          return Result.new(success?: false, pix_key: @pix_key, error: "Only active keys can be suspended")
+        end
+
+        locked_error = validate_account_usable(account)
+        return Result.new(success?: false, pix_key: @pix_key, error: locked_error) if locked_error
+
+        @pix_key.update!(status: :suspended)
+      end
+
+      Result.new(success?: true, pix_key: @pix_key, error: nil)
+    rescue ActiveRecord::RecordInvalid => e
+      Result.new(success?: false, pix_key: @pix_key, error: e.record.errors.full_messages.to_sentence)
+    rescue StandardError => e
+      Result.new(success?: false, pix_key: @pix_key, error: e.message)
     end
 
     def unblock
@@ -169,6 +209,15 @@ module Pix
       Result.new(success?: false, pix_key: @pix_key, error: e.record.errors.full_messages.to_sentence)
     rescue StandardError => e
       Result.new(success?: false, pix_key: @pix_key, error: e.message)
+    end
+    private
+
+    def validate_account_usable(account)
+      return "Account not found" unless account
+      return "Account is fraud-blocked" if account.blocked? || (account.respond_to?(:fraud_blocked?) && account.fraud_blocked?)
+      return "Account must be active" unless account.active?
+
+      nil
     end
   end
 end

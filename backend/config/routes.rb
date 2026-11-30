@@ -76,6 +76,7 @@ Rails.application.routes.draw do
           get :lookup
         end
         member do
+          patch :suspend
           patch :unblock
           patch :reassociate
         end

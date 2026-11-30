@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Pix
@@ -58,8 +59,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.launch
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -86,12 +89,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mobile.model.AccountResponse
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.ui.components.ErrorText
+import com.example.mobile.ui.components.FormField
 import com.example.mobile.ui.components.LoadingBox
+import com.example.mobile.ui.components.ProfileAvatar
 import com.example.mobile.ui.components.RubyGemIcon
 import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
 import com.example.mobile.ui.theme.RuRubyDark
 import com.example.mobile.ui.theme.RuRubyRed
+import com.example.mobile.util.BiometricAuthHelper
 import com.example.mobile.util.NotificationHelper
 import com.example.mobile.util.PdfReportGenerator
 import com.example.mobile.util.displayDate
@@ -103,6 +109,8 @@ import java.math.BigDecimal
 fun HomeScreen(
     onOpenPixHub: (Long, String) -> Unit,
     onOpenTransfer: (Long, String) -> Unit,
+    onOpenHistory: (Long, String) -> Unit,
+    onOpenEditProfile: () -> Unit,
     onOpenSummary: (Long) -> Unit,
     onOpenUnderDevelopment: (String) -> Unit,
     viewModelKey: String,
@@ -112,17 +120,40 @@ fun HomeScreen(
     var showProfileSheet by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
     var selectedEntryForReceipt by remember { mutableStateOf<StatementEntry?>(null) }
+    var showEnableBiometricDialog by remember { mutableStateOf(false) }
+    var biometricPassword by remember { mutableStateOf("") }
+    var biometricDialogError by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
+    val biometricAvailable = remember(context) { BiometricAuthHelper.canAuthenticate(context) }
 
     LaunchedEffect(Unit) {
         viewModel.refresh()
-        viewModel.incomingTransferEvents.collect { incoming ->
-            NotificationHelper.notifyPixReceived(
-                context = context,
-                amountBrl = incoming.amount.toBrl(),
-                senderName = incoming.counterparty.name ?: "Cliente RuBank"
-            )
+        launch {
+            viewModel.incomingTransferEvents.collect { incoming ->
+                NotificationHelper.notifyPixReceived(
+                    context = context,
+                    amountBrl = incoming.amount.toBrl(),
+                    senderName = incoming.counterparty.name ?: "Cliente RuBank"
+                )
+            }
+        }
+        launch {
+            viewModel.refundEvents.collect { refunded ->
+                NotificationHelper.notifyPixRefunded(
+                    context = context,
+                    amountBrl = refunded.amount.toBrl(),
+                    counterpartyName = refunded.counterparty.name
+                )
+            }
+        }
+        launch {
+            viewModel.fraudBlockedEvents.collect { accountNumber ->
+                NotificationHelper.notifyAccountFraudBlocked(
+                    context = context,
+                    accountNumber = accountNumber
+                )
+            }
         }
     }
 
@@ -161,6 +192,8 @@ fun HomeScreen(
                 // Original Nubank Header (Figma Tela 1 — leftmost original screen)
             HomeHeroHeader(
                 userName = state.user?.name?.substringBefore(' ').orEmpty(),
+                photoPath = state.photoPath,
+                photoVersion = state.photoVersion,
                 isBalanceVisible = state.isBalanceVisible,
                 isNotificationsEnabled = NotificationHelper.areNotificationsEnabled(context),
                 onAvatarClick = { showProfileSheet = true },
@@ -191,10 +224,11 @@ fun HomeScreen(
                         onCreateAccount = viewModel::createAccount
                     )
                 } else {
-                    // "Saldo em conta" section (Original Nubank Tela 1)
+                    // "Saldo em conta" section — tap to open Transaction History (Nubank style)
                     BalanceSection(
                         account = selectedAccount,
-                        balanceVisible = state.isBalanceVisible
+                        balanceVisible = state.isBalanceVisible,
+                        onClick = { onOpenHistory(selectedAccount.id, selectedAccount.balance) }
                     )
 
                     // Circular Quick Actions Row (Área Pix + Transferir shortcut + prototype placeholders)
@@ -266,7 +300,6 @@ fun HomeScreen(
                             )
                         }
                     }
-
                     HorizontalDivider(color = colors.outline)
 
                     // Extrato / Movimentações
@@ -334,6 +367,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -341,21 +375,16 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(colors.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.PersonOutline,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                    Column {
+                    ProfileAvatar(
+                        photoPath = state.photoPath,
+                        photoVersion = state.photoVersion,
+                        size = 52.dp,
+                        iconSize = 28.dp,
+                        backgroundColor = colors.primary,
+                        iconTint = Color.White,
+                        contentDescription = null
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = state.user?.name ?: "Cliente RuBank",
                             color = colors.onSurface,
@@ -368,6 +397,36 @@ fun HomeScreen(
                             fontSize = 13.sp
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            showProfileSheet = false
+                            onOpenEditProfile()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Editar perfil",
+                            tint = colors.primary
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showProfileSheet = false
+                        onOpenEditProfile()
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Editar perfil e foto", color = colors.primary, fontWeight = FontWeight.SemiBold)
                 }
 
                 HorizontalDivider(color = colors.outline)
@@ -467,49 +526,56 @@ fun HomeScreen(
                     fontWeight = FontWeight.Bold
                 )
 
-                var notificationsActive by remember {
-                    mutableStateOf(NotificationHelper.areNotificationsEnabled(context))
-                }
+                NotificationToggleRow(
+                    title = "Notificações por SMS",
+                    subtitle = state.user?.phone?.takeIf { it.isNotBlank() } ?: "Receba alertas via SMS",
+                    checked = state.notificationPreferences.smsEnabled,
+                    onCheckedChange = viewModel::setSmsNotifications
+                )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = if (notificationsActive) Icons.Default.Notifications else Icons.Default.NotificationsOff,
-                            contentDescription = null,
-                            tint = if (notificationsActive) colors.primary else colors.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Column {
-                            Text(
-                                text = "Notificações no app",
-                                color = colors.onSurface,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = if (notificationsActive) "Avisar sobre Pix enviado e recebido" else "Notificações desativadas",
-                                color = colors.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
+                NotificationToggleRow(
+                    title = "Notificações por e-mail",
+                    subtitle = state.user?.email.orEmpty().ifBlank { "Receba comprovantes por e-mail" },
+                    checked = state.notificationPreferences.emailEnabled,
+                    onCheckedChange = viewModel::setEmailNotifications
+                )
+
+                NotificationToggleRow(
+                    title = "Notificações no app",
+                    subtitle = if (state.notificationPreferences.pushEnabled && NotificationHelper.areNotificationsEnabled(context))
+                        "Avisar sobre Pix enviado, recebido e segurança"
+                    else
+                        "Notificações desativadas",
+                    checked = state.notificationPreferences.pushEnabled && NotificationHelper.areNotificationsEnabled(context),
+                    onCheckedChange = { isChecked ->
+                        viewModel.setPushNotifications(isChecked)
+                        NotificationHelper.setNotificationsEnabled(context, isChecked)
                     }
-                    Switch(
-                        checked = notificationsActive,
-                        onCheckedChange = { isChecked ->
-                            notificationsActive = isChecked
-                            NotificationHelper.setNotificationsEnabled(context, isChecked)
+                )
+
+                if (biometricAvailable) {
+                    HorizontalDivider(color = colors.outline)
+
+                    Text(
+                        text = "Segurança",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    NotificationToggleRow(
+                        title = "Entrar com biometria (digital)",
+                        subtitle = if (state.biometricEnabled) "Ativada para próximos logins" else "Use sua digital na tela de login",
+                        checked = state.biometricEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled) {
+                                viewModel.disableBiometricLogin()
+                            } else {
+                                showProfileSheet = false
+                                biometricPassword = ""
+                                biometricDialogError = null
+                                showEnableBiometricDialog = true
+                            }
                         }
                     )
                 }
@@ -558,8 +624,9 @@ fun HomeScreen(
         )
     }
 
-    if (selectedEntryForReceipt != null) {
-        val entry = selectedEntryForReceipt!!
+    val entryForReceipt = selectedEntryForReceipt
+    if (entryForReceipt != null) {
+        val entry = entryForReceipt
         ModalBottomSheet(
             onDismissRequest = { selectedEntryForReceipt = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -691,11 +758,70 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showEnableBiometricDialog) {
+        AlertDialog(
+            containerColor = colors.surface,
+            titleContentColor = colors.onSurface,
+            textContentColor = colors.onSurfaceVariant,
+            onDismissRequest = { showEnableBiometricDialog = false },
+            title = { Text("Ativar entrada por digital") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Confirme sua senha atual para vincular sua biometria a este aparelho.")
+                    FormField(
+                        value = biometricPassword,
+                        onValueChange = {
+                            biometricPassword = it
+                            biometricDialogError = null
+                        },
+                        label = "Senha atual",
+                        isPassword = true
+                    )
+                    ErrorText(biometricDialogError)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val activity = BiometricAuthHelper.findFragmentActivity(context)
+                        if (activity == null) {
+                            biometricDialogError = "Biometria indisponível."
+                            return@TextButton
+                        }
+                        BiometricAuthHelper.authenticate(
+                            activity = activity,
+                            title = "Confirmar digital",
+                            subtitle = "Toque no sensor para ativar a entrada por biometria",
+                            negativeButtonText = "Cancelar",
+                            onSuccess = {
+                                viewModel.enableBiometricLogin(biometricPassword) { err ->
+                                    if (err == null) {
+                                        showEnableBiometricDialog = false
+                                    } else {
+                                        biometricDialogError = err
+                                    }
+                                }
+                            },
+                            onError = { err -> biometricDialogError = err }
+                        )
+                    }
+                ) { Text("Confirmar", color = colors.primary, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEnableBiometricDialog = false }) {
+                    Text("Cancelar", color = colors.onSurface)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun HomeHeroHeader(
     userName: String,
+    photoPath: String?,
+    photoVersion: Int,
     isBalanceVisible: Boolean,
     isNotificationsEnabled: Boolean,
     onAvatarClick: () -> Unit,
@@ -727,20 +853,15 @@ private fun HomeHeroHeader(
             Box(
                 modifier = Modifier.clickable(onClick = onAvatarClick)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.PersonOutline,
-                        contentDescription = "Perfil e contas",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                ProfileAvatar(
+                    photoPath = photoPath,
+                    photoVersion = photoVersion,
+                    size = 46.dp,
+                    iconSize = 24.dp,
+                    backgroundColor = Color.White.copy(alpha = 0.18f),
+                    iconTint = Color.White,
+                    contentDescription = "Perfil e contas"
+                )
                 Box(
                     modifier = Modifier
                         .size(10.dp)
@@ -873,19 +994,35 @@ private fun HomeHeroHeader(
 @Composable
 private fun BalanceSection(
     account: AccountResponse,
-    balanceVisible: Boolean
+    balanceVisible: Boolean,
+    onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "Saldo em conta",
-            color = colors.onBackground,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Saldo em conta",
+                color = colors.onBackground,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Ver histórico de movimentações",
+                tint = colors.onSurfaceVariant
+            )
+        }
         Text(
             text = if (balanceVisible) account.balance.toBrl() else "••••",
             color = colors.onBackground,
@@ -1169,5 +1306,50 @@ private fun RuFloatingDock(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceVariant.copy(alpha = 0.6f))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = subtitle,
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.primary
+            )
+        )
     }
 }

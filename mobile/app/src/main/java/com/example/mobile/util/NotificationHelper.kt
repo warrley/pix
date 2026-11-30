@@ -83,6 +83,29 @@ object NotificationHelper {
         showNotification(context, title, content, content)
     }
 
+    fun notifyPixRefunded(
+        context: Context,
+        amountBrl: String,
+        counterpartyName: String? = null
+    ) {
+        val title = "Estorno de Pix confirmado"
+        val content = if (!counterpartyName.isNullOrBlank()) {
+            "O estorno de $amountBrl referente a $counterpartyName foi processado."
+        } else {
+            "O estorno no valor de $amountBrl foi concluído com sucesso."
+        }
+        showNotification(context, title, content, content)
+    }
+
+    fun notifyAccountFraudBlocked(
+        context: Context,
+        accountNumber: String
+    ) {
+        val title = "Alerta de Segurança RuBank"
+        val content = "A conta $accountNumber foi bloqueada preventivamente por suspeita de fraude."
+        showNotification(context, title, content, content)
+    }
+
     private fun showNotification(
         context: Context,
         title: String,

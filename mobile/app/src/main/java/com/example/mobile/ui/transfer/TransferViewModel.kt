@@ -7,14 +7,20 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mobile.container
 import com.example.mobile.model.PixKeyLookupResponse
+import com.example.mobile.model.StatementEntry
 import com.example.mobile.model.TransferReceipt
 import com.example.mobile.model.TransferRequest
 import com.example.mobile.network.NetworkException
+import com.example.mobile.network.RecentPixContact
+import com.example.mobile.network.RecentPixContactsStore
 import com.example.mobile.repository.PixKeyRepository
 import com.example.mobile.repository.TransferRepository
 import com.example.mobile.util.parseAmountInput
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -24,7 +30,11 @@ data class TransferUiState(
     val pixKey: String = "",
     val amount: String = "",
     val description: String = "",
+    val latitude: String? = null,
+    val longitude: String? = null,
+    val includeLocation: Boolean = false,
     val recipient: PixKeyLookupResponse? = null,
+    val recentContacts: List<RecentPixContact> = emptyList(),
     val isLookingUp: Boolean = false,
     val isLoading: Boolean = false,
     val error: String? = null,
@@ -35,11 +45,17 @@ class TransferViewModel(
     private val sourceAccountId: Long,
     private val repository: TransferRepository,
     private val pixKeyRepository: PixKeyRepository? = null,
+    private val recentContactsStore: RecentPixContactsStore? = null,
     private val newIdempotencyKey: () -> String = { UUID.randomUUID().toString().replace("-", "") }
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TransferUiState())
+    private val _uiState = MutableStateFlow(
+        TransferUiState(recentContacts = recentContactsStore?.list(sourceAccountId).orEmpty())
+    )
     val uiState: StateFlow<TransferUiState> = _uiState.asStateFlow()
+
+    private val _transferSuccessEvents = MutableSharedFlow<TransferReceipt>(extraBufferCapacity = 5)
+    val transferSuccessEvents: SharedFlow<TransferReceipt> = _transferSuccessEvents.asSharedFlow()
 
     // One key per user intent: a retry after a network failure reuses it, so the backend
     // returns the original transfer instead of debiting twice.
@@ -48,6 +64,55 @@ class TransferViewModel(
     fun onPixKeyChange(value: String) = edit { copy(pixKey = value, recipient = null) }
     fun onAmountChange(value: String) = edit { copy(amount = value) }
     fun onDescriptionChange(value: String) = edit { copy(description = value) }
+
+    fun setLocation(latitude: String?, longitude: String?, enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                includeLocation = enabled,
+                latitude = if (enabled) latitude else null,
+                longitude = if (enabled) longitude else null
+            )
+        }
+    }
+
+    fun applyPrefill(
+        pixKey: String,
+        amount: String,
+        recipient: PixKeyLookupResponse,
+        description: String = ""
+    ) {
+        idempotencyKey = newIdempotencyKey()
+        recentContactsStore?.record(sourceAccountId, recipient.recipientName, recipient.keyValue)
+        _uiState.value = TransferUiState(
+            pixKey = pixKey,
+            amount = amount,
+            description = description,
+            recipient = recipient,
+            recentContacts = recentContactsStore?.list(sourceAccountId).orEmpty()
+        )
+    }
+
+    fun buildRecentContacts(statement: List<StatementEntry>): List<RecentPixContact> {
+        val merged = mutableListOf<RecentPixContact>()
+        recentContactsStore?.list(sourceAccountId)?.forEach { contact ->
+            if (merged.none { it.pixKey.equals(contact.pixKey, ignoreCase = true) }) {
+                merged += contact
+            }
+        }
+        statement
+            .filter { it.isDebit }
+            .forEach { entry ->
+                val name = entry.counterparty.name?.trim().orEmpty()
+                val key = entry.pixKeyUsed?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: if (name.isNotEmpty()) recentContactsStore?.keyForName(sourceAccountId, name) else null
+                if (name.isNotEmpty() && !key.isNullOrBlank() &&
+                    merged.none { it.pixKey.equals(key, ignoreCase = true) }
+                ) {
+                    merged += RecentPixContact(name = name, pixKey = key)
+                }
+            }
+        return merged
+    }
 
     /**
      * Validates that the destination Pix key exists, is active, and does not belong
@@ -71,11 +136,13 @@ class TransferViewModel(
         viewModelScope.launch {
             lookupRepo.lookupKey(key, sourceAccountId)
                 .onSuccess { found ->
+                    recentContactsStore?.record(sourceAccountId, found.recipientName, found.keyValue)
                     _uiState.update {
                         it.copy(
                             isLookingUp = false,
                             recipient = found,
                             pixKey = found.keyValue,
+                            recentContacts = recentContactsStore?.list(sourceAccountId).orEmpty(),
                             error = null
                         )
                     }
@@ -113,12 +180,25 @@ class TransferViewModel(
                 sourceAccountId = sourceAccountId,
                 pixKey = state.pixKey.trim(),
                 amount = amount,
-                description = state.description.trim().ifEmpty { null }
+                description = state.description.trim().ifEmpty { null },
+                latitude = if (state.includeLocation) state.latitude else null,
+                longitude = if (state.includeLocation) state.longitude else null
             )
             repository.transfer(request, idempotencyKey)
                 .onSuccess { receipt ->
                     idempotencyKey = newIdempotencyKey()
-                    _uiState.update { it.copy(isLoading = false, receipt = receipt) }
+                    val name = receipt.receiver.userName.ifBlank { state.recipient?.recipientName.orEmpty() }
+                    if (name.isNotBlank()) {
+                        recentContactsStore?.record(sourceAccountId, name, request.pixKey)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            receipt = receipt,
+                            recentContacts = recentContactsStore?.list(sourceAccountId).orEmpty()
+                        )
+                    }
+                    _transferSuccessEvents.tryEmit(receipt)
                 }
                 .onFailure { e ->
                     // The backend stores rejected transfers under their key, so only a transport
@@ -131,7 +211,9 @@ class TransferViewModel(
 
     fun startNewTransfer() {
         idempotencyKey = newIdempotencyKey()
-        _uiState.value = TransferUiState()
+        _uiState.value = TransferUiState(
+            recentContacts = recentContactsStore?.list(sourceAccountId).orEmpty()
+        )
     }
 
     private fun edit(block: TransferUiState.() -> TransferUiState) {
@@ -144,7 +226,12 @@ class TransferViewModel(
         fun factory(sourceAccountId: Long): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val c = container()
-                TransferViewModel(sourceAccountId, c.transferRepository, c.pixKeyRepository)
+                TransferViewModel(
+                    sourceAccountId = sourceAccountId,
+                    repository = c.transferRepository,
+                    pixKeyRepository = c.pixKeyRepository,
+                    recentContactsStore = c.recentPixContactsStore
+                )
             }
         }
     }
