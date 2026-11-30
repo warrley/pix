@@ -147,6 +147,10 @@ class TransactionHistoryViewModel(
         _uiState.update { it.copy(refundError = null) }
     }
 
+    fun clearMessage() {
+        _uiState.update { it.copy(message = null) }
+    }
+
     fun refundTransaction(
         entry: StatementEntry,
         reason: String,
@@ -163,7 +167,13 @@ class TransactionHistoryViewModel(
         viewModelScope.launch {
             repository.refund(entry.id, cleanReason)
                 .onSuccess { receipt ->
-                    val updated = entry.copy(status = receipt.status)
+                    val updated = entry.copy(
+                        status = receipt.status,
+                        refund = com.example.mobile.model.RefundRequestInfo(
+                            status = if (receipt.status == "refunded") "approved" else "pending",
+                            reason = cleanReason
+                        )
+                    )
                     _uiState.update { current ->
                         current.copy(
                             entries = current.entries.map { if (it.id == entry.id) updated else it },
@@ -172,6 +182,16 @@ class TransactionHistoryViewModel(
                         )
                     }
                     onSuccess(updated)
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(4000)
+                        _uiState.update { current ->
+                            if (current.message == "Solicitação de estorno enviada com sucesso para análise!") {
+                                current.copy(message = null)
+                            } else {
+                                current
+                            }
+                        }
+                    }
                 }
                 .onFailure { e ->
                     _uiState.update {

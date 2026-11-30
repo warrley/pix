@@ -122,7 +122,8 @@ data class StatementEntry(
     @SerialName("end_to_end_id") val endToEndId: String? = null,
     @SerialName("pix_key_used") val pixKeyUsed: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
-    val counterparty: Counterparty = Counterparty()
+    val counterparty: Counterparty = Counterparty(),
+    val refund: RefundRequestInfo? = null
 ) {
     val isDebit: Boolean get() = operationType == "debit"
 }
@@ -153,7 +154,10 @@ data class RefundRequestInfo(
     @SerialName("transaction_id") val transactionId: Long = 0L,
     val status: String = "pending",
     val category: String? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    @SerialName("decision_note") val decisionNote: String? = null,
+    @SerialName("reviewed_at") val reviewedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
 )
 
 @Serializable

@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CompareArrows
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
@@ -34,11 +39,13 @@ import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -262,8 +269,44 @@ fun TransactionHistoryScreen(
                 }
             }
 
-            state.message?.let {
-                Text(it, color = RuGreen, style = MaterialTheme.typography.bodyMedium)
+            state.message?.let { msg ->
+                Surface(
+                    color = RuGreen.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, RuGreen.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = RuGreen,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = msg,
+                            color = colors.onBackground,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = viewModel::clearMessage,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Fechar mensagem",
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
             ErrorText(state.error)
 
@@ -394,7 +437,84 @@ fun TransactionHistoryScreen(
                     }
                 }
 
-                if (entry.status == "completed") {
+                if (entry.status == "refunded") {
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = RuWarning.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, RuWarning.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Replay, contentDescription = null, tint = RuWarning, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Transação Estornada", color = RuWarning, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            entry.refund?.reason?.takeIf { it.isNotBlank() }?.let {
+                                Text("Motivo do estorno: $it", color = colors.onSurface, fontSize = 13.sp)
+                            }
+                            entry.refund?.decisionNote?.takeIf { it.isNotBlank() }?.let {
+                                Text("Mensagem do operador: $it", color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                } else if (entry.status == "refund_rejected") {
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = RuCoralRed.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, RuCoralRed.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = RuCoralRed, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Estorno não deu certo", color = RuCoralRed, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            entry.refund?.decisionNote?.takeIf { it.isNotBlank() }?.let {
+                                Text("Motivo da recusa: $it", color = colors.onSurface, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            entry.refund?.reason?.takeIf { it.isNotBlank() }?.let {
+                                Text("Motivo solicitado: $it", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else if (entry.status == "refund_pending" || entry.status == "refund_requested") {
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        color = colors.primary.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.HourglassTop, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Estorno em análise", color = colors.primary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            Text(
+                                text = "Sua solicitação de estorno foi enviada e está sob análise administrativa.",
+                                color = colors.onSurface,
+                                fontSize = 13.sp
+                            )
+                            entry.refund?.reason?.takeIf { it.isNotBlank() }?.let {
+                                Text("Motivo informado: $it", color = colors.onSurfaceVariant, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else if (entry.status == "completed" && entry.refund?.status != "pending" && entry.refund?.status != "approved") {
                     Spacer(Modifier.height(4.dp))
                     if (!showRefundForm) {
                         OutlinedButton(
@@ -578,35 +698,39 @@ private fun HistoryTransactionRow(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = if (entry.isDebit) "Transferência enviada" else "Transferência recebida",
                         color = colors.onBackground,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = entry.counterparty.name ?: "Pix • ${statusLabel(entry.status)}",
+                        text = entry.counterparty.name ?: "Cliente RuBank",
                         color = colors.onSurfaceVariant,
                         fontSize = 13.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         entry.createdAt?.let {
                             Text(
                                 text = formatIsoTimestampToBr(it),
                                 color = colors.onSurfaceVariant,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1
                             )
                         }
                         if (entry.status != "completed") {
-                            Text(
-                                text = "• ${statusLabel(entry.status)}",
-                                color = if (entry.status == "refunded") RuWarning else RuCoralRed,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            StatusPillBadge(status = entry.status)
                         }
                     }
                 }
@@ -616,10 +740,39 @@ private fun HistoryTransactionRow(
                 text = (if (entry.isDebit) "- " else "+ ") + entry.amount.toBrl(),
                 color = if (entry.isDebit) RuCoralRed else RuGreen,
                 fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                maxLines = 1
             )
         }
         HorizontalDivider(color = colors.outline)
+    }
+}
+
+@Composable
+private fun StatusPillBadge(status: String) {
+    val colors = MaterialTheme.colorScheme
+    val (bgColor, textColor, label) = when (status) {
+        "refunded" -> Triple(RuWarning.copy(alpha = 0.15f), RuWarning, "Estornada")
+        "refund_rejected" -> Triple(RuCoralRed.copy(alpha = 0.15f), RuCoralRed, "Estorno não deu certo")
+        "refund_pending", "refund_requested" -> Triple(colors.primary.copy(alpha = 0.15f), colors.primary, "Estorno em análise")
+        "cancelled" -> Triple(colors.outline.copy(alpha = 0.2f), colors.onSurfaceVariant, "Cancelada")
+        "processing" -> Triple(colors.primary.copy(alpha = 0.15f), colors.primary, "Processando")
+        "failed" -> Triple(RuCoralRed.copy(alpha = 0.15f), RuCoralRed, "Falhou")
+        else -> Triple(colors.surface, colors.onSurface, statusLabel(status))
+    }
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(4.dp)
+    ) {
+        Text(
+            text = label,
+            color = textColor,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 
@@ -650,7 +803,8 @@ private fun DetailLine(label: String, value: String) {
 private fun statusLabel(status: String): String = when (status) {
     "completed" -> "Concluída"
     "refunded" -> "Estornada"
-    "refund_requested" -> "Estorno em análise"
+    "refund_pending", "refund_requested" -> "Estorno em análise"
+    "refund_rejected" -> "Estorno não deu certo"
     "in_review" -> "Em análise"
     "cancelled" -> "Cancelada"
     "processing" -> "Processando"
