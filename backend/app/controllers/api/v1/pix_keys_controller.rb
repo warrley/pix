@@ -16,7 +16,7 @@ module Api
 
         normalized = normalize_lookup_key(raw_key)
         pix_key = PixKey.includes(account: :user).find_by(key_value: normalized, status: "active")
-        unless pix_key && pix_key.account&.active? && !pix_key.account.fraud_blocked?
+        unless pix_key&.account && !pix_key.account.closed? && !pix_key.account.fraud_blocked?
           return render_error("Chave Pix não encontrada ou conta de destino inativa.", status: :not_found, code: "pix_key.not_found")
         end
 

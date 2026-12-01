@@ -308,4 +308,19 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     assert_equal "Record not found", response.parsed_body["error"]
   end
+
+  test "GET /api/v1/pix_keys/lookup allows cautelar-blocked destination but rejects fraud-blocked destination" do
+    other_user = users(:two)
+    other_account = Account.create!(user: other_user, balance: 100.0, status: "active")
+    key = PixKey.create!(account: other_account, key_type: "email", key_value: "cautelar@example.com", status: :active)
+
+    other_account.apply_block(category: "judicial", reason: "Bloqueio cautelar")
+    get lookup_api_v1_pix_keys_path(key: key.key_value), as: :json
+    assert_response :ok, response.body
+    assert_equal other_account.id, response.parsed_body.dig("data", "account_id")
+
+    other_account.apply_block(category: "fraud", reason: "Fraude confirmada")
+    get lookup_api_v1_pix_keys_path(key: key.key_value), as: :json
+    assert_response :not_found
+  end
 end
