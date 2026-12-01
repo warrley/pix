@@ -47,19 +47,19 @@ module Api
 
         if current_password.blank? || current_password.bytesize > 128 || !@user.authenticate_password(current_password)
           Security::AuditLogger.record(event: "password_change_rejected", actor: current_user, resource: @user, request: request)
-          return render_error("Current password is incorrect", status: :unprocessable_entity, code: "password.invalid_current")
+          return render_error("Current password is incorrect", status: :unprocessable_content, code: "password.invalid_current")
         end
 
         if new_password.blank?
-          return render_error({ new_password: [ "can't be blank" ] }, status: :unprocessable_entity, code: "password.invalid")
+          return render_error({ new_password: [ "can't be blank" ] }, status: :unprocessable_content, code: "password.invalid")
         end
 
         if params.key?(:new_password_confirmation) && params[:new_password_confirmation].to_s != new_password
-          return render_error("Password confirmation does not match", status: :unprocessable_entity, code: "password.confirmation_mismatch")
+          return render_error("Password confirmation does not match", status: :unprocessable_content, code: "password.confirmation_mismatch")
         end
 
         if new_password == current_password
-          return render_error("New password must be different from current password", status: :unprocessable_entity, code: "password.unchanged")
+          return render_error("New password must be different from current password", status: :unprocessable_content, code: "password.unchanged")
         end
 
         raw_token = nil
@@ -73,7 +73,7 @@ module Api
         end
 
         unless access_token
-          return render_error(@user.errors.to_hash, status: :unprocessable_entity, code: "password.invalid")
+          return render_error(@user.errors.to_hash, status: :unprocessable_content, code: "password.invalid")
         end
 
         Security::AuditLogger.record(event: "password_changed", actor: current_user, resource: @user, request: request)

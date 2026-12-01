@@ -37,7 +37,7 @@ module Api
       def render_invalid_daily_limit
         render_error(
           { daily_limit: [ "must be a non-negative amount with up to 2 decimal places" ] },
-          status: :unprocessable_entity
+          status: :unprocessable_content
         )
       end
 

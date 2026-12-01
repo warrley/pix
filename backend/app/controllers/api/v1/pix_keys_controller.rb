@@ -16,17 +16,17 @@ module Api
 
         normalized = normalize_lookup_key(raw_key)
         pix_key = PixKey.includes(account: :user).find_by(key_value: normalized, status: "active")
-        unless pix_key && pix_key.account&.active? && !pix_key.account.fraud_blocked?
+        unless pix_key&.account && !pix_key.account.closed? && !pix_key.account.fraud_blocked?
           return render_error("Chave Pix não encontrada ou conta de destino inativa.", status: :not_found, code: "pix_key.not_found")
         end
 
         source_account_id = params[:source_account_id].to_i
         if source_account_id.positive? && pix_key.account_id == source_account_id
-          return render_error("Você não pode transferir para uma chave Pix da mesma conta.", status: :unprocessable_entity, code: "transfer.self_transfer")
+          return render_error("Você não pode transferir para uma chave Pix da mesma conta.", status: :unprocessable_content, code: "transfer.self_transfer")
         end
 
         if pix_key.account.user_id == current_user&.id
-          return render_error("Você não pode transferir para uma chave Pix do próprio usuário.", status: :unprocessable_entity, code: "transfer.self_user_transfer")
+          return render_error("Você não pode transferir para uma chave Pix do próprio usuário.", status: :unprocessable_content, code: "transfer.self_user_transfer")
         end
 
         render_success({

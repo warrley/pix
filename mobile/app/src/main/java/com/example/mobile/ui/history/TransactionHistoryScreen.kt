@@ -604,25 +604,54 @@ fun TransactionHistoryScreen(
                     }
                 }
 
-                if (entry.id in state.reportedTransactionIds) {
+                val existingReport = state.reportsByTransactionId[entry.id]
+                if (existingReport != null) {
+                    val reportStatusLabel = when (existingReport.status) {
+                        "resolved" -> "Resolvida"
+                        "under_review" -> "Em análise"
+                        "dismissed" -> "Arquivada"
+                        else -> "Pendente"
+                    }
+                    val reportTone = when (existingReport.status) {
+                        "resolved" -> RuGreen
+                        "dismissed" -> colors.onSurfaceVariant
+                        else -> RuWarning
+                    }
                     Surface(
-                        color = RuWarning.copy(alpha = 0.12f),
+                        color = reportTone.copy(alpha = 0.12f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, RuWarning.copy(alpha = 0.35f)),
+                        border = BorderStroke(1.dp, reportTone.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Default.Flag, contentDescription = null, tint = RuWarning, modifier = Modifier.size(18.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.Flag, contentDescription = null, tint = reportTone, modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "Denúncia #${existingReport.id} • $reportStatusLabel",
+                                    color = reportTone,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Text(
-                                text = "Denúncia enviada para a equipe antifraude.",
+                                text = "${FraudReportCategory.labelFor(existingReport.category)}: ${existingReport.description}",
                                 color = colors.onSurface,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 12.sp
                             )
+                            existingReport.resolutionNote?.takeIf { it.isNotBlank() }?.let { note ->
+                                Text(
+                                    text = "Parecer: $note",
+                                    color = colors.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 } else if (!showReportForm) {

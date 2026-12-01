@@ -60,7 +60,7 @@ module Pix
 
       assert_not result.success?
       assert_equal "refund.missing_reason", result.error.code
-      assert_equal :unprocessable_entity, result.error.http_status
+      assert_equal :unprocessable_content, result.error.http_status
     end
 
     test "fails when transaction is not found" do
@@ -98,7 +98,7 @@ module Pix
 
       assert_not result.success?
       assert_equal "refund.insufficient_funds", result.error.code
-      assert_equal :unprocessable_entity, result.error.http_status
+      assert_equal :unprocessable_content, result.error.http_status
 
       @source.reload
       @destination.reload

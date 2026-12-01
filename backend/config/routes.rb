@@ -26,10 +26,7 @@ Rails.application.routes.draw do
         resources :accounts, only: [] do
           member do
             put :block
-            patch :block
             delete :block, action: :unblock
-            patch :block_fraud
-            patch :unblock_fraud
             patch :limit, to: "accounts#update_limit"
             patch :close
             patch :reopen
@@ -56,6 +53,7 @@ Rails.application.routes.draw do
       end
       resources :fraud_reports, only: [ :index, :create ]
       post "auth/token", to: "auth#create", as: :auth_token
+      post "auth/refresh", to: "auth#refresh", as: :auth_refresh
       post "auth/signup", to: "auth#signup", as: :auth_signup
       delete "auth/token", to: "auth#destroy"
       resources :users, only: [ :create, :show, :update, :destroy ] do
@@ -71,10 +69,7 @@ Rails.application.routes.draw do
       resources :accounts, only: [ :create, :show, :destroy ] do
         member do
           put :block, to: "account_security#block"
-          patch :block, to: "account_security#block"
           delete :block, to: "account_security#unblock"
-          patch :block_fraud, to: "account_security#block_fraud"
-          patch :unblock_fraud, to: "account_security#unblock_fraud"
           get :limit, to: "account_limits#show"
           patch :limit, to: "account_limits#update"
         end

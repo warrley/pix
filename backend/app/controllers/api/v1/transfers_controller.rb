@@ -35,9 +35,9 @@ module Api
           render_error(result.error)
         end
       rescue Pix::Money::AmountLimitExceeded => error
-        render_error(error.message, status: :unprocessable_entity, code: "amount.limit_exceeded")
+        render_error(error.message, status: :unprocessable_content, code: "amount.limit_exceeded")
       rescue Pix::Money::InvalidAmount => error
-        render_error(error.message, status: :unprocessable_entity, code: "amount.invalid")
+        render_error(error.message, status: :unprocessable_content, code: "amount.invalid")
       end
 
       def show
@@ -73,7 +73,7 @@ module Api
         return render_error("Transaction not found", status: :not_found, code: "transaction.not_found") unless transaction && owns_transaction?(transaction)
 
         if params[:reason].blank?
-          return render_error("Reason is required to refund a transaction", status: :unprocessable_entity, code: "refund.missing_reason")
+          return render_error("Reason is required to refund a transaction", status: :unprocessable_content, code: "refund.missing_reason")
         end
 
         refund_request = RefundRequest.new(
@@ -99,7 +99,7 @@ module Api
             message: "Refund request submitted for administrative review"
           }, status: :accepted)
         else
-          render_error(refund_request.errors.full_messages.to_sentence, status: :unprocessable_entity, code: "refund.invalid_request")
+          render_error(refund_request.errors.full_messages.to_sentence, status: :unprocessable_content, code: "refund.invalid_request")
         end
       end
 

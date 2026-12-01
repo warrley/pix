@@ -77,7 +77,7 @@ class Api::V1::AccountsTest < ActionDispatch::IntegrationTest
     [ "-1.00", "not-a-number", "10.999" ].each do |daily_limit|
       patch limit_api_v1_account_path(@account), params: { daily_limit: daily_limit }, as: :json
 
-      assert_response :unprocessable_entity
+      assert_response :unprocessable_content
       assert_equal "request.validation_failed", response.parsed_body["code"]
     end
   end

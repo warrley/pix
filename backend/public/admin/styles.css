@@ -328,3 +328,10 @@ textarea::placeholder { color:var(--muted); }
 :root[data-theme="light"] .inline-action-panel { background:#ffffff; }
 :root[data-theme="light"] .block-alert { background:#fdeeee;border-color:#f4b7b5; }
 :root[data-theme="light"] .block-alert.precautionary { background:#fff7e6;border-color:#f2d18c; }
+
+.toast-container { position:fixed;right:20px;bottom:20px;z-index:9999;display:grid;gap:10px;max-width:min(380px,calc(100vw - 32px));pointer-events:none; }
+.toast { pointer-events:auto;padding:13px 16px;border-radius:12px;border:1px solid var(--line);border-left:4px solid var(--blue);background:var(--surface);color:var(--text);font-size:13px;font-weight:600;line-height:1.4;box-shadow:0 14px 36px rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:space-between;gap:12px;animation:toast-in .2s ease-out; }
+.toast.success { border-left-color:var(--green); }
+.toast.error { border-left-color:var(--red); }
+.toast-close { border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;padding:0;line-height:1; }
+@keyframes toast-in { from { opacity:0;transform:translateY(8px); } to { opacity:1;transform:translateY(0); } }

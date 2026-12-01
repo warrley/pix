@@ -39,7 +39,13 @@ class DefaultAuthRepository(
 
     override suspend fun login(email: String, password: String): Result<UserResponse> =
         remote.login(email.trim(), password).map { token ->
-            sessionStore.start(Session(token.accessToken, token.user))
+            sessionStore.start(
+                Session(
+                    token = token.accessToken,
+                    user = token.user,
+                    expiresAtMillis = SessionStore.parseIso8601Millis(token.expiresAt)
+                )
+            )
             token.user
         }
 
@@ -77,7 +83,13 @@ class DefaultAuthRepository(
                 newPasswordConfirmation = newPasswordConfirmation
             )
         ).map { token ->
-            sessionStore.start(Session(token.accessToken, token.user))
+            sessionStore.start(
+                Session(
+                    token = token.accessToken,
+                    user = token.user,
+                    expiresAtMillis = SessionStore.parseIso8601Millis(token.expiresAt)
+                )
+            )
             token.user
         }
     }

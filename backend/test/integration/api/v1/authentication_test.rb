@@ -66,8 +66,8 @@ class Api::V1::AuthenticationTest < ActionDispatch::IntegrationTest
     user = create_authenticated_user
     token = ApiAccessToken.issue!(user: user).first
 
-    patch block_fraud_api_v1_account_path(accounts(:one)),
-      params: { reason: "Unauthorized" }, headers: bearer_headers(token), as: :json
+    put block_api_v1_account_path(accounts(:one)),
+      params: { category: "fraud", reason: "Unauthorized" }, headers: bearer_headers(token), as: :json
 
     assert_response :forbidden
   end
@@ -112,6 +112,22 @@ class Api::V1::AuthenticationTest < ActionDispatch::IntegrationTest
     assert_response :unauthorized
   end
 
+  test "POST /api/v1/auth/refresh rotates the token preserving scopes and revoking the old token" do
+    user = create_authenticated_user
+    old_token = ApiAccessToken.issue!(user: user, scopes: [ "profile:read", "accounts:read" ]).first
+
+    post api_v1_auth_refresh_path, headers: bearer_headers(old_token), as: :json
+
+    assert_response :ok
+    assert_equal "no-store", response.headers["Cache-Control"]
+    new_token = response.parsed_body.dig("data", "access_token")
+    assert new_token.present?
+    assert_not_equal old_token, new_token
+    assert_equal [ "profile:read", "accounts:read" ], response.parsed_body.dig("data", "scopes")
+    assert_nil ApiAccessToken.authenticate(old_token)
+    assert_not_nil ApiAccessToken.authenticate(new_token)
+  end
+
   private
 
   def create_authenticated_user
@@ -149,6 +165,6 @@ class Api::V1::AuthenticationTest < ActionDispatch::IntegrationTest
       user: { name: "No Pass", email: "nopass@example.com", doc_id: "52998224725" }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
   end
 end

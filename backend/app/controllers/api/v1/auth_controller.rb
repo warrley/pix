@@ -20,6 +20,10 @@ module Api
           render json: { data: nil, error: { code: "rate_limited", message: "Too many attempts" } }, status: :too_many_requests
         },
         only: :create
+      rate_limit to: 30, within: 15.minutes, name: "refresh_by_user",
+        by: -> { [ request.remote_ip, current_user&.id ] },
+        with: -> { render json: { data: nil, error: { code: "rate_limited", message: "Too many attempts" } }, status: :too_many_requests },
+        only: :refresh
 
       def create
         if params.key?(:scopes) && !params[:scopes].is_a?(Array)
@@ -86,6 +90,27 @@ module Api
         else
           render_error(user.errors.to_hash)
         end
+      end
+
+      def refresh
+        raw_token = nil
+        access_token = nil
+
+        ActiveRecord::Base.transaction do
+          current_api_token.revoke!
+          raw_token, access_token = ApiAccessToken.issue!(user: current_user, scopes: current_api_token.scopes)
+        end
+
+        Security::AuditLogger.record(event: "authentication_token_refreshed", actor: current_user, request: request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        render_success({
+          access_token: raw_token,
+          token_type: "Bearer",
+          expires_at: access_token.expires_at.iso8601,
+          scopes: access_token.scopes,
+          user: current_user.as_json(only: %i[id name email phone])
+        })
       end
 
       def destroy

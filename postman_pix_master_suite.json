@@ -376,9 +376,9 @@
           ]
         },
         {
-          "name": "5. [Segurança] Bloquear Conta por Suspeita de Fraude",
+          "name": "5. [Segurança] Bloquear Conta",
           "request": {
-            "method": "PATCH",
+            "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
@@ -391,9 +391,9 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\"reason\": \"Suspeita de invasao\"}"
+              "raw": "{\"category\": \"fraud\", \"reason\": \"Suspeita de invasao\"}"
             },
-            "url": "{{base_url}}/api/v1/accounts/{{alice_account_id}}/block_fraud"
+            "url": "{{base_url}}/api/v1/accounts/{{alice_account_id}}/block"
           },
           "event": [
             {
@@ -407,16 +407,16 @@
           ]
         },
         {
-          "name": "6. [Segurança] Desbloquear Conta de Fraude",
+          "name": "6. [Segurança] Desbloquear Conta",
           "request": {
-            "method": "PATCH",
+            "method": "DELETE",
             "header": [
               {
                 "key": "Authorization",
                 "value": "Bearer {{alice_token}}"
               }
             ],
-            "url": "{{base_url}}/api/v1/accounts/{{alice_account_id}}/unblock_fraud"
+            "url": "{{base_url}}/api/v1/accounts/{{alice_account_id}}/block"
           },
           "event": [
             {

@@ -39,7 +39,7 @@ module Api
 
         def suspend
           unless @pix_key.active?
-            return render_error("Only active keys can be suspended", status: :unprocessable_entity)
+            return render_error("Only active keys can be suspended", status: :unprocessable_content)
           end
 
           @pix_key.suspended!

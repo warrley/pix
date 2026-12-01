@@ -36,7 +36,7 @@ module Api
           Security::AuditLogger.record(event: "fraud_report_created", actor: current_user, resource: report, request: request)
           render_success(serialize_report(report), status: :created)
         else
-          render_error(report.errors.full_messages.to_sentence, status: :unprocessable_entity, code: "fraud_report.invalid")
+          render_error(report.errors.full_messages.to_sentence, status: :unprocessable_content, code: "fraud_report.invalid")
         end
       end
 
