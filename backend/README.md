@@ -1,24 +1,48 @@
-# README
+# PIX Backend API
 
-This README would normally document whatever steps are necessary to get the
-application up and running.
+> [Versão em Português](README.pt-BR.md)
 
-Things you may want to cover:
+Ruby on Rails 8.1 API for the PIX (RuBank) instant payment platform.
 
-* Ruby version
+## Stack
 
-* System dependencies
+- **Ruby:** `3.3.14` (see [`.ruby-version`](.ruby-version))
+- **Framework:** Ruby on Rails 8.1 (API-only + static Admin Dashboard & Swagger UI)
+- **Database:** PostgreSQL 15
+- **Background Jobs:** Solid Queue (`config/recurring.yml` for scheduled transfers)
+- **Observability:** Prometheus metrics endpoint (`/metrics`)
 
-* Configuration
+## Running Locally
 
-* Database creation
+The recommended setup is via Docker Compose from the repository root (`docker compose up --build`). See the root [`README.md`](../README.md) for environment variable configuration and test credentials.
 
-* Database initialization
+To run commands inside the backend container:
 
-* How to run the test suite
+```bash
+docker compose exec backend bin/rails db:prepare
+docker compose exec backend bin/rails db:seed
+```
 
-* Services (job queues, cache servers, search engines, etc.)
+## Tests & Quality Checks
 
-* Deployment instructions
+The same checks executed in GitHub Actions (`.github/workflows/ci.yml`) can be run inside `backend/`:
 
-* ...
+```bash
+bin/rubocop
+bin/bundler-audit
+bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error --except EOLRuby
+bin/rails test
+```
+
+## API Documentation & Admin Panel
+
+With the server running:
+
+- **Swagger UI:** `GET /api-docs`
+- **OpenAPI Spec:** `GET /openapi.yaml` (versioned in [`docs/openapi.yaml`](docs/openapi.yaml))
+- **Admin Dashboard:** `GET /admin`
+- **Health Check:** `GET /up`
+
+## Security & Deployment
+
+See [`docs/security-deployment.md`](docs/security-deployment.md) and [`docs/security-manual-smoke-tests.md`](docs/security-manual-smoke-tests.md) for authentication, TLS, webhook signing, and deployment guidelines.
