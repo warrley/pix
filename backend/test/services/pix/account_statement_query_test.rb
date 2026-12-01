@@ -45,6 +45,7 @@ class Pix::AccountStatementQueryTest < ActiveSupport::TestCase
     # @tx1 -> source=Account1, dest=Account2 -> debit para Account1
     assert_equal @tx1.id, transactions[1][:id]
     assert_equal "debit", transactions[1][:operation_type]
+    assert_equal "bob@example.com", transactions[1][:pix_key_used]
   end
 
   test "should handle pagination correctly" do
@@ -94,5 +95,24 @@ class Pix::AccountStatementQueryTest < ActiveSupport::TestCase
     end
 
     assert_equal "start_date must be before or equal to end_date", error.message
+  end
+
+  test "returns refund info and status when refund request exists" do
+    RefundRequest.create!(
+      pix_transaction: @tx1,
+      requested_by: @user1,
+      reason: "Suspeita de golpe",
+      status: :rejected,
+      decision_note: "Transação legítima comprovada"
+    )
+
+    result = Pix::AccountStatementQuery.call(account_id: @account1.id)
+    tx1_entry = result[:transactions].find { |t| t[:id] == @tx1.id }
+
+    assert_equal "refund_rejected", tx1_entry[:status]
+    assert_not_nil tx1_entry[:refund]
+    assert_equal "Suspeita de golpe", tx1_entry[:refund][:reason]
+    assert_equal "Transação legítima comprovada", tx1_entry[:refund][:decision_note]
+    assert_equal "rejected", tx1_entry[:refund][:status]
   end
 end

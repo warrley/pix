@@ -42,23 +42,54 @@ module Pix
       total_pages = 1 if total_pages.zero?
 
       offset = (@page - 1) * @per_page
-      transactions = relation.includes(source_account: :user, destination_account: :user).limit(@per_page).offset(offset)
+      transactions = relation.includes(
+        { source_account: :user },
+        { destination_account: :user },
+        :latest_refund_request
+      ).limit(@per_page).offset(offset)
 
       formatted_transactions = transactions.map do |tx|
         is_debit = tx.source_account_id.to_s == @account_id.to_s
         counterparty_account = is_debit ? tx.destination_account : tx.source_account
         counterparty_user = counterparty_account&.user
+        latest_refund = tx.latest_refund_request
+
+        effective_status = if tx.status == "refunded" || latest_refund&.status == "approved"
+          "refunded"
+        elsif latest_refund&.status == "rejected"
+          "refund_rejected"
+        elsif latest_refund&.status == "pending"
+          "refund_pending"
+        else
+          tx.status
+        end
+
+        refund_data = if latest_refund
+          {
+            id: latest_refund.id,
+            status: latest_refund.status,
+            category: latest_refund.category,
+            reason: latest_refund.reason,
+            decision_note: latest_refund.decision_note,
+            reviewed_at: latest_refund.reviewed_at,
+            created_at: latest_refund.created_at
+          }
+        end
 
         {
           id: tx.id,
           amount: Money.format_cents(tx.amount_cents),
           operation_type: is_debit ? "debit" : "credit",
-          status: tx.status,
+          status: effective_status,
+          raw_status: tx.status,
+          refund: refund_data,
+          pix_key_used: tx.pix_key_used,
           end_to_end_id: tx.end_to_end_id,
           created_at: tx.created_at,
           counterparty: {
             name: counterparty_user&.name,
-            doc_id: mask_doc_id(counterparty_user&.doc_id)
+            doc_id: mask_doc_id(counterparty_user&.doc_id),
+            account_number: counterparty_account&.account_number
           }
         }
       end

@@ -29,11 +29,17 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Pix
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Savings
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Visibility
@@ -52,8 +58,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlinx.coroutines.launch
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +79,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,14 +87,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.mobile.model.AccountResponse
-import com.example.mobile.model.StatementEntry
 import com.example.mobile.ui.components.ErrorText
+import com.example.mobile.ui.components.FormField
 import com.example.mobile.ui.components.LoadingBox
+import com.example.mobile.ui.components.ProfileAvatar
 import com.example.mobile.ui.components.RubyGemIcon
 import com.example.mobile.ui.theme.RuCoralRed
 import com.example.mobile.ui.theme.RuGreen
 import com.example.mobile.ui.theme.RuRubyDark
 import com.example.mobile.ui.theme.RuRubyRed
+import com.example.mobile.ui.theme.RuWarning
+import com.example.mobile.util.BiometricAuthHelper
+import com.example.mobile.util.NotificationHelper
+import com.example.mobile.util.formatIsoTimestampToBr
 import com.example.mobile.util.toBrl
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,6 +107,8 @@ import com.example.mobile.util.toBrl
 fun HomeScreen(
     onOpenPixHub: (Long, String) -> Unit,
     onOpenTransfer: (Long, String) -> Unit,
+    onOpenHistory: (Long, String) -> Unit,
+    onOpenEditProfile: () -> Unit,
     onOpenSummary: (Long) -> Unit,
     onOpenUnderDevelopment: (String) -> Unit,
     viewModelKey: String,
@@ -99,10 +116,44 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var showProfileSheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
+    var showEnableBiometricDialog by remember { mutableStateOf(false) }
+    var biometricPassword by remember { mutableStateOf("") }
+    var biometricDialogError by remember { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val biometricAvailable = remember(context) { BiometricAuthHelper.canAuthenticate(context) }
 
-    LaunchedEffect(Unit) { viewModel.refresh() }
+    LaunchedEffect(Unit) {
+        viewModel.refresh()
+        launch {
+            viewModel.incomingTransferEvents.collect { incoming ->
+                NotificationHelper.notifyPixReceived(
+                    context = context,
+                    amountBrl = incoming.amount.toBrl(),
+                    senderName = incoming.counterparty.name ?: "Cliente RuBank"
+                )
+            }
+        }
+        launch {
+            viewModel.refundEvents.collect { refunded ->
+                NotificationHelper.notifyPixRefunded(
+                    context = context,
+                    amountBrl = refunded.amount.toBrl(),
+                    counterpartyName = refunded.counterparty.name
+                )
+            }
+        }
+        launch {
+            viewModel.fraudBlockedEvents.collect { accountNumber ->
+                NotificationHelper.notifyAccountFraudBlocked(
+                    context = context,
+                    accountNumber = accountNumber
+                )
+            }
+        }
+    }
 
     val selectedAccount = state.selectedAccount
 
@@ -139,8 +190,12 @@ fun HomeScreen(
                 // Original Nubank Header (Figma Tela 1 — leftmost original screen)
             HomeHeroHeader(
                 userName = state.user?.name?.substringBefore(' ').orEmpty(),
+                photoPath = state.photoPath,
+                photoVersion = state.photoVersion,
                 isBalanceVisible = state.isBalanceVisible,
+                isNotificationsEnabled = NotificationHelper.areNotificationsEnabled(context),
                 onAvatarClick = { showProfileSheet = true },
+                onNotificationsClick = { showNotificationsSheet = true },
                 onToggleBalance = viewModel::toggleBalanceVisibility,
                 onHelpClick = { onOpenUnderDevelopment("Ajuda") },
                 onSecurityClick = { onOpenUnderDevelopment("Central de Segurança") },
@@ -167,10 +222,11 @@ fun HomeScreen(
                         onCreateAccount = viewModel::createAccount
                     )
                 } else {
-                    // "Saldo em conta" section (Original Nubank Tela 1)
+                    // "Saldo em conta" section — tap to open Transaction History (Nubank style)
                     BalanceSection(
                         account = selectedAccount,
-                        balanceVisible = state.isBalanceVisible
+                        balanceVisible = state.isBalanceVisible,
+                        onClick = { onOpenHistory(selectedAccount.id, selectedAccount.balance) }
                     )
 
                     // Circular Quick Actions Row (Área Pix + Transferir shortcut + prototype placeholders)
@@ -242,33 +298,183 @@ fun HomeScreen(
                             )
                         }
                     }
-
-                    HorizontalDivider(color = colors.outline)
-
-                    // Extrato / Movimentações
-                    Text(
-                        text = "Histórico de movimentações",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    if (state.statement.isEmpty()) {
-                        Text(
-                            text = "Nenhuma movimentação registrada nesta conta ainda.",
-                            color = colors.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    } else {
-                        state.statement.forEach { entry ->
-                            StatementRow(entry)
-                        }
-                    }
                 }
                 Spacer(Modifier.height(72.dp))
             }
         }
     }
+    }
+
+    if (showNotificationsSheet) {
+        val notifications = remember(showNotificationsSheet) {
+            NotificationHelper.getNotifications(context)
+        }
+        var currentNotifications by remember { mutableStateOf(notifications) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showNotificationsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Notifications,
+                            contentDescription = null,
+                            tint = colors.primary
+                        )
+                        Text(
+                            text = "Notificações",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface
+                        )
+                    }
+                    if (currentNotifications.isNotEmpty()) {
+                        TextButton(
+                            onClick = {
+                                NotificationHelper.clearNotifications(context)
+                                currentNotifications = emptyList()
+                            }
+                        ) {
+                            Text("Limpar", color = colors.primary, fontSize = 13.sp)
+                        }
+                    }
+                }
+
+                if (currentNotifications.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsNone,
+                            contentDescription = null,
+                            tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(48.dp)
+                        )
+                        Text(
+                            text = "Nenhuma notificação recente",
+                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Você será avisado sobre transferências e avisos da sua conta aqui.",
+                            color = colors.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        currentNotifications.forEach { item ->
+                            val iconColor = when (item.type) {
+                                "received" -> RuGreen
+                                "sent" -> colors.primary
+                                "refund" -> RuWarning
+                                "security" -> RuCoralRed
+                                else -> colors.onSurfaceVariant
+                            }
+                            val dateStr = formatIsoTimestampToBr(
+                                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).format(java.util.Date(item.timestamp))
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surfaceVariant.copy(alpha = 0.5f))
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(iconColor.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = when (item.type) {
+                                            "received" -> Icons.AutoMirrored.Filled.CompareArrows
+                                            "sent" -> Icons.AutoMirrored.Filled.CompareArrows
+                                            "refund" -> Icons.Default.Replay
+                                            "security" -> Icons.Outlined.VerifiedUser
+                                            else -> Icons.Default.Notifications
+                                        },
+                                        contentDescription = null,
+                                        tint = iconColor,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = colors.onSurface
+                                        )
+                                        Text(
+                                            text = dateStr,
+                                            fontSize = 11.sp,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = item.message,
+                                        fontSize = 13.sp,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = colors.outline)
+
+                TextButton(
+                    onClick = {
+                        showNotificationsSheet = false
+                        showProfileSheet = true
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Configurar preferências de notificação", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                }
+
+                Spacer(Modifier.height(16.dp))
+            }
+        }
     }
 
     // Profile & Account Management ModalBottomSheet (Criar conta, Alternar conta, Encerrar conta, Logout)
@@ -281,6 +487,7 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -288,21 +495,16 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(colors.primary),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Default.PersonOutline,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                    Column {
+                    ProfileAvatar(
+                        photoPath = state.photoPath,
+                        photoVersion = state.photoVersion,
+                        size = 52.dp,
+                        iconSize = 28.dp,
+                        backgroundColor = colors.primary,
+                        iconTint = Color.White,
+                        contentDescription = null
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = state.user?.name ?: "Cliente RuBank",
                             color = colors.onSurface,
@@ -315,6 +517,36 @@ fun HomeScreen(
                             fontSize = 13.sp
                         )
                     }
+                    IconButton(
+                        onClick = {
+                            showProfileSheet = false
+                            onOpenEditProfile()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Editar perfil",
+                            tint = colors.primary
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        showProfileSheet = false
+                        onOpenEditProfile()
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Editar perfil e foto", color = colors.primary, fontWeight = FontWeight.SemiBold)
                 }
 
                 HorizontalDivider(color = colors.outline)
@@ -407,6 +639,69 @@ fun HomeScreen(
 
                 HorizontalDivider(color = colors.outline)
 
+                Text(
+                    text = "Preferências de Notificação",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                NotificationToggleRow(
+                    title = "Notificações por SMS",
+                    subtitle = state.user?.phone?.takeIf { it.isNotBlank() } ?: "Receba alertas via SMS",
+                    checked = state.notificationPreferences.smsEnabled,
+                    onCheckedChange = viewModel::setSmsNotifications
+                )
+
+                NotificationToggleRow(
+                    title = "Notificações por e-mail",
+                    subtitle = state.user?.email.orEmpty().ifBlank { "Receba comprovantes por e-mail" },
+                    checked = state.notificationPreferences.emailEnabled,
+                    onCheckedChange = viewModel::setEmailNotifications
+                )
+
+                NotificationToggleRow(
+                    title = "Notificações no app",
+                    subtitle = if (state.notificationPreferences.pushEnabled && NotificationHelper.areNotificationsEnabled(context))
+                        "Avisar sobre Pix enviado, recebido e segurança"
+                    else
+                        "Notificações desativadas",
+                    checked = state.notificationPreferences.pushEnabled && NotificationHelper.areNotificationsEnabled(context),
+                    onCheckedChange = { isChecked ->
+                        viewModel.setPushNotifications(isChecked)
+                        NotificationHelper.setNotificationsEnabled(context, isChecked)
+                    }
+                )
+
+                if (biometricAvailable) {
+                    HorizontalDivider(color = colors.outline)
+
+                    Text(
+                        text = "Segurança",
+                        color = colors.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    NotificationToggleRow(
+                        title = "Entrar com biometria (digital)",
+                        subtitle = if (state.biometricEnabled) "Ativada para próximos logins" else "Use sua digital na tela de login",
+                        checked = state.biometricEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled) {
+                                viewModel.disableBiometricLogin()
+                            } else {
+                                showProfileSheet = false
+                                biometricPassword = ""
+                                biometricDialogError = null
+                                showEnableBiometricDialog = true
+                            }
+                        }
+                    )
+                }
+
+                HorizontalDivider(color = colors.outline)
+
                 // Logout button inside Profile
                 TextButton(
                     onClick = {
@@ -448,13 +743,74 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showEnableBiometricDialog) {
+        AlertDialog(
+            containerColor = colors.surface,
+            titleContentColor = colors.onSurface,
+            textContentColor = colors.onSurfaceVariant,
+            onDismissRequest = { showEnableBiometricDialog = false },
+            title = { Text("Ativar entrada por digital") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Confirme sua senha atual para vincular sua biometria a este aparelho.")
+                    FormField(
+                        value = biometricPassword,
+                        onValueChange = {
+                            biometricPassword = it
+                            biometricDialogError = null
+                        },
+                        label = "Senha atual",
+                        isPassword = true
+                    )
+                    ErrorText(biometricDialogError)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val activity = BiometricAuthHelper.findFragmentActivity(context)
+                        if (activity == null) {
+                            biometricDialogError = "Biometria indisponível."
+                            return@TextButton
+                        }
+                        BiometricAuthHelper.authenticate(
+                            activity = activity,
+                            title = "Confirmar digital",
+                            subtitle = "Toque no sensor para ativar a entrada por biometria",
+                            negativeButtonText = "Cancelar",
+                            onSuccess = {
+                                viewModel.enableBiometricLogin(biometricPassword) { err ->
+                                    if (err == null) {
+                                        showEnableBiometricDialog = false
+                                    } else {
+                                        biometricDialogError = err
+                                    }
+                                }
+                            },
+                            onError = { err -> biometricDialogError = err }
+                        )
+                    }
+                ) { Text("Confirmar", color = colors.primary, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEnableBiometricDialog = false }) {
+                    Text("Cancelar", color = colors.onSurface)
+                }
+            }
+        )
+    }
 }
 
 @Composable
 private fun HomeHeroHeader(
     userName: String,
+    photoPath: String?,
+    photoVersion: Int,
     isBalanceVisible: Boolean,
+    isNotificationsEnabled: Boolean,
     onAvatarClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
     onToggleBalance: () -> Unit,
     onHelpClick: () -> Unit,
     onSecurityClick: () -> Unit,
@@ -482,20 +838,15 @@ private fun HomeHeroHeader(
             Box(
                 modifier = Modifier.clickable(onClick = onAvatarClick)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.PersonOutline,
-                        contentDescription = "Perfil e contas",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                ProfileAvatar(
+                    photoPath = photoPath,
+                    photoVersion = photoVersion,
+                    size = 46.dp,
+                    iconSize = 24.dp,
+                    backgroundColor = Color.White.copy(alpha = 0.18f),
+                    iconTint = Color.White,
+                    contentDescription = "Perfil e contas"
+                )
                 Box(
                     modifier = Modifier
                         .size(10.dp)
@@ -506,6 +857,13 @@ private fun HomeHeroHeader(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onNotificationsClick) {
+                    Icon(
+                        imageVector = if (isNotificationsEnabled) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                        contentDescription = "Configurar notificações",
+                        tint = Color.White
+                    )
+                }
                 IconButton(onClick = onToggleBalance) {
                     Icon(
                         imageVector = if (isBalanceVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
@@ -621,19 +979,35 @@ private fun HomeHeroHeader(
 @Composable
 private fun BalanceSection(
     account: AccountResponse,
-    balanceVisible: Boolean
+    balanceVisible: Boolean,
+    onClick: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "Saldo em conta",
-            color = colors.onBackground,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.SemiBold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Saldo em conta",
+                color = colors.onBackground,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Ver histórico de movimentações",
+                tint = colors.onSurfaceVariant
+            )
+        }
         Text(
             text = if (balanceVisible) account.balance.toBrl() else "••••",
             color = colors.onBackground,
@@ -793,61 +1167,6 @@ private fun EmptyAccountCard(
 }
 
 @Composable
-private fun StatementRow(entry: StatementEntry) {
-    val colors = MaterialTheme.colorScheme
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.CompareArrows,
-                        contentDescription = null,
-                        tint = if (entry.isDebit) RuCoralRed else RuGreen,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Column {
-                    Text(
-                        text = if (entry.isDebit) "Transferência enviada" else "Transferência recebida",
-                        color = colors.onBackground,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = entry.counterparty.name ?: "Pix • ${entry.status}",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-            Text(
-                text = (if (entry.isDebit) "- " else "+ ") + entry.amount.toBrl(),
-                color = if (entry.isDebit) RuCoralRed else RuGreen,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp
-            )
-        }
-        HorizontalDivider(color = colors.outline)
-    }
-}
-
-@Composable
 private fun RuFloatingDock(
     onHomeClick: () -> Unit,
     onInvestmentsClick: () -> Unit,
@@ -897,5 +1216,50 @@ private fun RuFloatingDock(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surfaceVariant.copy(alpha = 0.6f))
+            .clickable { onCheckedChange(!checked) }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = colors.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+            Text(
+                text = subtitle,
+                color = colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.primary
+            )
+        )
     }
 }

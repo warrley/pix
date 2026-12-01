@@ -15,6 +15,16 @@ data class UserResponse(
 )
 
 @Serializable
+data class UserUpdateRequest(
+    val name: String,
+    val email: String,
+    val phone: String? = null
+)
+
+@Serializable
+data class UserUpdateBody(val user: UserUpdateRequest)
+
+@Serializable
 data class SignUpRequest(
     val name: String,
     val email: String,
@@ -57,6 +67,9 @@ data class PixKeyCreateRequest(
 data class PixKeyCreateBody(@SerialName("pix_key") val pixKey: PixKeyCreateRequest)
 
 @Serializable
+data class PixKeyReassociateRequest(@SerialName("account_id") val accountId: Long)
+
+@Serializable
 data class PixKeyLookupResponse(
     @SerialName("key_type") val keyType: String,
     @SerialName("key_value") val keyValue: String,
@@ -72,7 +85,9 @@ data class TransferRequest(
     @SerialName("pix_key") val pixKey: String,
     /** Decimal string with at most two fraction digits, e.g. "10.50". */
     val amount: String,
-    val description: String? = null
+    val description: String? = null,
+    val latitude: String? = null,
+    val longitude: String? = null
 )
 
 @Serializable
@@ -91,6 +106,8 @@ data class TransferReceipt(
     val amount: String,
     val status: String,
     val description: String? = null,
+    val latitude: String? = null,
+    val longitude: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     val sender: TransferParty = TransferParty(),
     val receiver: TransferParty = TransferParty()
@@ -102,15 +119,73 @@ data class StatementEntry(
     val amount: String,
     @SerialName("operation_type") val operationType: String,
     val status: String,
+    @SerialName("end_to_end_id") val endToEndId: String? = null,
+    @SerialName("pix_key_used") val pixKeyUsed: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
-    val counterparty: Counterparty = Counterparty()
+    val counterparty: Counterparty = Counterparty(),
+    val refund: RefundRequestInfo? = null
 ) {
     val isDebit: Boolean get() = operationType == "debit"
 }
 
 @Serializable
-data class Counterparty(val name: String? = null)
+data class Counterparty(
+    val name: String? = null,
+    @SerialName("doc_id") val docId: String? = null,
+    @SerialName("account_number") val accountNumber: String? = null
+)
 
 @Serializable
 data class StatementResponse(val transactions: List<StatementEntry> = emptyList())
+
+@Serializable
+data class RefundRequest(val reason: String)
+
+@Serializable
+data class RefundResponse(
+    @SerialName("refund_request") val refundRequest: RefundRequestInfo? = null,
+    val transaction: TransferReceipt? = null,
+    val message: String? = null
+)
+
+@Serializable
+data class RefundRequestInfo(
+    val id: Long = 0L,
+    @SerialName("transaction_id") val transactionId: Long = 0L,
+    val status: String = "pending",
+    val category: String? = null,
+    val reason: String? = null,
+    @SerialName("decision_note") val decisionNote: String? = null,
+    @SerialName("reviewed_at") val reviewedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+data class ScheduledTransferResponse(
+    val id: Long,
+    @SerialName("account_id") val accountId: Long,
+    @SerialName("destination_account_id") val destinationAccountId: Long,
+    @SerialName("pix_key_used") val pixKeyUsed: String,
+    val amount: String,
+    val description: String? = null,
+    @SerialName("scheduled_for") val scheduledFor: String,
+    val status: String,
+    @SerialName("failure_reason") val failureReason: String? = null,
+    @SerialName("transaction_id") val transactionId: Long? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
+data class ScheduledTransferCreateRequest(
+    @SerialName("pix_key") val pixKey: String,
+    val amount: String,
+    val description: String? = null,
+    @SerialName("scheduled_for") val scheduledFor: String
+)
+
+@Serializable
+data class ScheduledTransferCreateBody(
+    @SerialName("scheduled_transfer") val scheduledTransfer: ScheduledTransferCreateRequest
+)
+
 

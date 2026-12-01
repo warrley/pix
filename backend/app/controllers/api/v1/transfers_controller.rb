@@ -92,6 +92,7 @@ module Api
               status: refund_request.status,
               category: refund_request.category,
               reason: refund_request.reason,
+              decision_note: refund_request.decision_note,
               created_at: refund_request.created_at
             },
             transaction: receipt_data(transaction),

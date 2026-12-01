@@ -1,6 +1,11 @@
 package com.example.mobile.ui.transfer
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +34,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -42,6 +48,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -57,19 +65,29 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.mobile.model.PixKeyLookupResponse
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.model.TransferReceipt
+import com.example.mobile.ui.components.DeviceContactsBottomSheet
 import com.example.mobile.ui.components.ErrorText
 import com.example.mobile.ui.components.PixScaffold
 import com.example.mobile.ui.components.ScreenColumn
 import com.example.mobile.ui.theme.RuGreen
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.ui.platform.LocalContext
+import com.example.mobile.util.DeviceLocationProvider
+import com.example.mobile.util.NotificationHelper
+import com.example.mobile.util.PdfReportGenerator
 import com.example.mobile.util.parseAmountInput
 import com.example.mobile.util.toBrl
 
@@ -94,19 +112,127 @@ fun TransferScreen(
     recentStatement: List<StatementEntry> = emptyList(),
     initialKey: String = "",
     initialAmount: String = "",
+    initialRecipient: PixKeyLookupResponse? = null,
+    initialDescription: String = "",
+    flowId: Long = 0L,
     onBack: () -> Unit
 ) {
     val viewModel: TransferViewModel = viewModel(
-        key = "transfer-$accountId",
+        key = "transfer-$accountId-$flowId",
         factory = TransferViewModel.factory(accountId)
     )
     val state by viewModel.uiState.collectAsState()
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
 
-    var step by remember { mutableIntStateOf(1) }
+    var step by remember(flowId) {
+        mutableIntStateOf(
+            when {
+                initialRecipient != null && initialAmount.isNotBlank() -> 3
+                initialRecipient != null -> 2
+                else -> 1
+            }
+        )
+    }
     var showDetails by remember { mutableStateOf(false) }
+    var showContactsSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(initialKey, initialAmount) {
+    LaunchedEffect(Unit) {
+        viewModel.transferSuccessEvents.collect { r ->
+            NotificationHelper.notifyPixSent(
+                context = context,
+                amountBrl = r.amount.toBrl(),
+                receiverName = r.receiver.userName,
+                e2eId = r.endToEndId
+            )
+        }
+    }
+
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            showContactsSheet = true
+        } else {
+            Toast.makeText(
+                context,
+                "Permissão de contatos necessária para buscar chaves na agenda.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun openDeviceContacts() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showContactsSheet = true
+        } else {
+            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val granted = results.values.any { it }
+        if (granted) {
+            val coords = DeviceLocationProvider.lastKnownCoordinates(context)
+            if (coords != null) {
+                viewModel.setLocation(coords.latitude, coords.longitude, enabled = true)
+            } else {
+                Toast.makeText(context, "Localização indisponível no momento.", Toast.LENGTH_SHORT).show()
+                viewModel.setLocation(null, null, enabled = false)
+            }
+        } else {
+            viewModel.setLocation(null, null, enabled = false)
+        }
+    }
+
+    LaunchedEffect(step) {
+        if (step == 3 && !state.includeLocation && DeviceLocationProvider.hasPermission(context)) {
+            val coords = DeviceLocationProvider.lastKnownCoordinates(context)
+            if (coords != null) {
+                viewModel.setLocation(coords.latitude, coords.longitude, enabled = true)
+            }
+        }
+    }
+
+    fun toggleTransactionLocation(enabled: Boolean) {
+        if (!enabled) {
+            viewModel.setLocation(null, null, enabled = false)
+            return
+        }
+        if (DeviceLocationProvider.hasPermission(context)) {
+            val coords = DeviceLocationProvider.lastKnownCoordinates(context)
+            if (coords != null) {
+                viewModel.setLocation(coords.latitude, coords.longitude, enabled = true)
+            } else {
+                Toast.makeText(context, "Não foi possível obter a localização do aparelho.", Toast.LENGTH_SHORT).show()
+                viewModel.setLocation(null, null, enabled = false)
+            }
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_COARSE_LOCATION,
+                    Manifest.permission.ACCESS_FINE_LOCATION
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(flowId, initialKey, initialAmount, initialRecipient, initialDescription) {
+        if (initialRecipient != null) {
+            if (state.recipient == null && state.receipt == null) {
+                viewModel.applyPrefill(
+                    pixKey = initialKey.ifBlank { initialRecipient.keyValue },
+                    amount = initialAmount,
+                    recipient = initialRecipient,
+                    description = initialDescription
+                )
+            }
+            return@LaunchedEffect
+        }
         if (initialAmount.isNotBlank() && state.amount.isBlank()) {
             viewModel.onAmountChange(initialAmount)
         }
@@ -120,9 +246,15 @@ fun TransferScreen(
 
     val handleBack = {
         when {
-            state.receipt != null -> onBack()
+            state.receipt != null -> {
+                viewModel.startNewTransfer()
+                onBack()
+            }
             step > 1 -> step -= 1
-            else -> onBack()
+            else -> {
+                viewModel.startNewTransfer()
+                onBack()
+            }
         }
     }
 
@@ -130,20 +262,24 @@ fun TransferScreen(
 
     val recipientDisplayName = state.recipient?.recipientName ?: state.pixKey
 
-    val contacts = remember(recentStatement) {
-        recentStatement
-            .mapNotNull { it.counterparty.name?.takeIf { n -> n.isNotBlank() } }
-            .distinct()
-            .map { name ->
-                val parts = name.trim().split(Regex("\\s+"))
-                val initials = ((parts.firstOrNull()?.take(1) ?: "") + (parts.getOrNull(1)?.take(1) ?: "")).uppercase()
-                ContactItem(
-                    initials = initials.ifEmpty { "RB" },
-                    name = name,
-                    subtitle = "RUBANK PAGAMENTOS S.A.",
-                    pixKey = name
-                )
-            }
+    val contacts = remember(recentStatement, state.recentContacts) {
+        viewModel.buildRecentContacts(recentStatement).map { contact ->
+            val parts = contact.name.trim().split(Regex("\\s+"))
+            val initials = ((parts.firstOrNull()?.take(1) ?: "") + (parts.getOrNull(1)?.take(1) ?: "")).uppercase()
+            ContactItem(
+                initials = initials.ifEmpty { "RB" },
+                name = contact.name,
+                subtitle = contact.pixKey,
+                pixKey = contact.pixKey
+            )
+        }
+    }
+
+    val onSelectContact: (ContactItem) -> Unit = { contact ->
+        viewModel.onPixKeyChange(contact.pixKey)
+        viewModel.verifyRecipientKey {
+            step = 2
+        }
     }
 
     PixScaffold(
@@ -155,6 +291,57 @@ fun TransferScreen(
         if (receipt != null) {
             ScreenColumn(padding) {
                 ReceiptCard(receipt)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val text = buildString {
+                                appendLine("=== COMPROVANTE PIX - RUBANK ===")
+                                appendLine("Valor: ${receipt.amount.toBrl()}")
+                                appendLine("Para: ${receipt.receiver.userName}")
+                                appendLine("Conta destino: ${receipt.receiver.accountNumber}")
+                                appendLine("Status: ${receipt.status}")
+                                receipt.endToEndId?.let { appendLine("ID Transação (E2E): $it") }
+                                appendLine("================================")
+                            }
+                            PdfReportGenerator.shareText(context, text, "Compartilhar Comprovante Pix")
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Compartilhar", fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            try {
+                                val pdfFile = PdfReportGenerator.generateReceiptPdf(
+                                    context = context,
+                                    isDebit = true,
+                                    amountBrl = receipt.amount.toBrl(),
+                                    counterpartyName = receipt.receiver.userName,
+                                    counterpartyAccount = receipt.receiver.accountNumber,
+                                    e2eId = receipt.endToEndId,
+                                    status = receipt.status
+                                )
+                                PdfReportGenerator.sharePdf(context, pdfFile, "Comprovante Pix - ${receipt.amount.toBrl()}")
+                            } catch (_: Exception) {}
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Salvar PDF", color = Color.White, fontSize = 13.sp)
+                    }
+                }
+
                 Button(
                     onClick = {
                         step = 1
@@ -167,7 +354,10 @@ fun TransferScreen(
                     Text("Nova transferência", color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
-                    onClick = onBack,
+                    onClick = {
+                        viewModel.startNewTransfer()
+                        onBack()
+                    },
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -216,11 +406,16 @@ fun TransferScreen(
                             singleLine = true,
                             enabled = !state.isLookingUp,
                             trailingIcon = {
-                                Icon(
-                                    Icons.Default.Contacts,
-                                    contentDescription = "Contatos",
-                                    tint = colors.onSurfaceVariant
-                                )
+                                IconButton(
+                                    onClick = ::openDeviceContacts,
+                                    enabled = !state.isLookingUp
+                                ) {
+                                    Icon(
+                                        Icons.Default.Contacts,
+                                        contentDescription = "Contatos do celular",
+                                        tint = colors.primary
+                                    )
+                                }
                             },
                             colors = TextFieldDefaults.colors(
                                 focusedTextColor = colors.onBackground,
@@ -257,7 +452,7 @@ fun TransferScreen(
                                         modifier = Modifier
                                             .width(96.dp)
                                             .clickable {
-                                                viewModel.onPixKeyChange(contact.pixKey)
+                                                onSelectContact(contact)
                                             }
                                     ) {
                                         Box(
@@ -310,7 +505,7 @@ fun TransferScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            viewModel.onPixKeyChange(contact.pixKey)
+                                            onSelectContact(contact)
                                         }
                                         .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -330,12 +525,21 @@ fun TransferScreen(
                                             fontSize = 13.sp
                                         )
                                     }
-                                    Text(
-                                        text = contact.name,
-                                        color = colors.onBackground,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 15.sp
-                                    )
+                                    Column {
+                                        Text(
+                                            text = contact.name,
+                                            color = colors.onBackground,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp
+                                        )
+                                        Text(
+                                            text = contact.subtitle,
+                                            color = colors.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 HorizontalDivider(color = colors.outline)
                             }
@@ -748,6 +952,53 @@ fun TransferScreen(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { toggleTransactionLocation(!state.includeLocation) }
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = if (state.includeLocation) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Enviar localização",
+                                        color = colors.onBackground,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        text = if (state.includeLocation && state.latitude != null && state.longitude != null) {
+                                            "${state.latitude}, ${state.longitude}"
+                                        } else {
+                                            "Opcional, para segurança da transação"
+                                        },
+                                        color = colors.onSurfaceVariant,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = state.includeLocation,
+                                onCheckedChange = ::toggleTransactionLocation,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.primary
+                                )
+                            )
+                        }
+
                         ErrorText(state.error)
                         Spacer(Modifier.height(90.dp))
                     }
@@ -796,6 +1047,18 @@ fun TransferScreen(
             }
         }
     }
+
+    if (showContactsSheet) {
+        DeviceContactsBottomSheet(
+            onSelectPixKey = { selectedKey ->
+                viewModel.onPixKeyChange(selectedKey)
+                viewModel.verifyRecipientKey {
+                    step = 2
+                }
+            },
+            onDismiss = { showContactsSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -839,6 +1102,13 @@ private fun ReceiptCard(receipt: TransferReceipt) {
             Text("Status: ${receipt.status}", color = colors.onSurfaceVariant)
             receipt.endToEndId?.let {
                 Text("ID E2E: $it", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            }
+            if (!receipt.latitude.isNullOrBlank() && !receipt.longitude.isNullOrBlank()) {
+                Text(
+                    text = "Localização: ${receipt.latitude}, ${receipt.longitude}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant
+                )
             }
         }
     }

@@ -10,6 +10,8 @@ class Transaction < ApplicationRecord
   belongs_to :source_account, class_name: "Account"
   belongs_to :destination_account, class_name: "Account"
   has_many :transaction_events, dependent: :restrict_with_error
+  has_many :refund_requests, foreign_key: :transaction_id, dependent: :nullify
+  has_one :latest_refund_request, -> { order(created_at: :desc) }, class_name: "RefundRequest", foreign_key: :transaction_id
 
   validates :end_to_end_id, presence: true, uniqueness: true, length: { is: 32 }
   validates :pix_key_used, presence: true, length: { maximum: 77 }

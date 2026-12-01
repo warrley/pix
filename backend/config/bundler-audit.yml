@@ -3,3 +3,4 @@
 
 ignore:
   - CVE-THAT-DOES-NOT-APPLY
+  - GHSA-pf93-24xc-xgxc

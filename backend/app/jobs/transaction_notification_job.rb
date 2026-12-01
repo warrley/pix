@@ -1,7 +1,7 @@
 class TransactionNotificationJob < ApplicationJob
   queue_as :default
 
-  SUPPORTED_EVENTS = %w[completed failed cancelled refunded].freeze
+  SUPPORTED_EVENTS = %w[completed failed cancelled refunded refund_rejected].freeze
   NOTIFIERS = [
     Notifications::LoggerNotifier,
     Notifications::WebhookNotifier,
@@ -104,6 +104,10 @@ class TransactionNotificationJob < ApplicationJob
       timestamp: timestamp.utc.iso8601
     }
     payload[:failure_reason] = transaction.failure_reason if event_type == "failed" && transaction.failure_reason.present?
+    if event_type == "refund_rejected"
+      note = transaction.latest_refund_request&.decision_note
+      payload[:decision_note] = note if note.present?
+    end
     payload
   end
 

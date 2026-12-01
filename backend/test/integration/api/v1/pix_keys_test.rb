@@ -212,6 +212,29 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
     assert_equal "Record not found", response.parsed_body["error"]
   end
 
+  test "PATCH /api/v1/pix_keys/:id/suspend suspends active key and index still lists it" do
+    patch suspend_api_v1_pix_key_path(id: @existing_key.id), as: :json
+
+    assert_response :ok
+    assert_equal "suspended", response.parsed_body.dig("data", "status")
+    assert_equal "suspended", @existing_key.reload.status
+
+    get api_v1_account_pix_keys_path(account_id: @account.id), as: :json
+    assert_response :ok
+    listed = response.parsed_body["data"].find { |k| k["id"] == @existing_key.id }
+    assert_not_nil listed
+    assert_equal "suspended", listed["status"]
+  end
+
+  test "PATCH /api/v1/pix_keys/:id/suspend returns 422 if key is already suspended" do
+    @existing_key.suspended!
+
+    patch suspend_api_v1_pix_key_path(id: @existing_key.id), as: :json
+
+    assert_response :unprocessable_entity
+    assert_not_nil response.parsed_body["error"]
+  end
+
   test "PATCH /api/v1/pix_keys/:id/reassociate moves key to another account of same owner and returns 200" do
     target_account = Account.create!(user: @user, balance: 100.0, status: "active")
     active_key = PixKey.create!(account: @account, key_type: "email", key_value: "move_api@example.com", status: :active)
