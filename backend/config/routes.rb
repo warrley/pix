@@ -16,6 +16,8 @@ Rails.application.routes.draw do
         get "overview", to: "dashboard#overview"
         get "users", to: "dashboard#users"
         get "transactions", to: "dashboard#transactions"
+        get "transactions/:id", to: "dashboard#transaction_details"
+        get "reports", to: "reports#show"
         get "audit_logs", to: "dashboard#audit_logs"
 
         resources :users, only: [ :show, :update ] do
@@ -30,6 +32,7 @@ Rails.application.routes.draw do
             patch :reopen
           end
         end
+        get "accounts/:account_id/reports/statement", to: "account_statements#show"
         resources :refund_requests, only: [ :index ] do
           member do
             post :approve

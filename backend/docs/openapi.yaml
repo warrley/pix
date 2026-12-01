@@ -31,6 +31,7 @@ tags:
   - name: PIX keys
   - name: Transfers
   - name: Reports
+  - name: Admin
 security:
   - bearerAuth: []
 paths:
@@ -637,6 +638,212 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/v1/admin/accounts/{account_id}/reports/statement:
+    parameters:
+      - $ref: '#/components/parameters/AccountIdPath'
+    get:
+      tags: [Admin]
+      summary: Baixa o extrato de uma conta em PDF
+      description: 'Disponível para operadores administrativos. Use `month` e `year` juntos ou `start_date`/`end_date`; sem filtros, considera o mês atual.'
+      operationId: downloadAdminAccountStatement
+      parameters:
+        - name: month
+          in: query
+          description: Mês do período, de 1 a 12.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 12
+        - name: year
+          in: query
+          description: Ano do período.
+          schema:
+            type: integer
+            minimum: 1
+        - name: start_date
+          in: query
+          description: Data inicial do período em `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          description: Data final do período em `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Extrato da conta em PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/admin/reports:
+    get:
+      tags: [Admin]
+      summary: Consulta ou exporta relatórios administrativos
+      description: 'Disponível para operadores. Sem datas, considera o primeiro dia do mês atual até hoje. O valor movimentado inclui somente transferências concluídas; estornos são contabilizados separadamente. A taxa de sucesso é concluídas ÷ (concluídas + falhas). O relatório inclui tendência diária (até 31 dias) ou semanal, comparação com o período anterior equivalente e métricas atuais de envelhecimento das filas antifraude/MED.'
+      operationId: getAdminReports
+      parameters:
+        - name: start_date
+          in: query
+          description: Data inicial inclusiva em `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: end_date
+          in: query
+          description: Data final inclusiva em `YYYY-MM-DD`.
+          schema:
+            type: string
+            format: date
+        - name: format
+          in: query
+          description: Formato da resposta.
+          schema:
+            type: string
+            enum: [json, csv, pdf]
+            default: json
+      responses:
+        '200':
+          description: Indicadores do período em JSON, CSV ou PDF
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    description: Indicadores operacionais, série temporal de transferências concluídas, métricas de resolução e envelhecimento das filas antifraude/MED, comparação com o período imediatamente anterior de mesma duração e até 10 movimentações recentes.
+                    properties:
+                      transactions:
+                        type: object
+                        properties:
+                          success_rate:
+                            type: number
+                            nullable: true
+                            description: Concluídas ÷ (concluídas + falhas); nulo quando não há transferências concluídas nem falhas no período.
+                      comparison:
+                        type: object
+                        description: Variação entre o período solicitado e o intervalo equivalente imediatamente anterior.
+                        properties:
+                          transactions:
+                            type: object
+                            properties:
+                              success_rate:
+                                type: object
+                                description: Taxa atual e anterior e diferença em pontos percentuais; taxas ausentes indicam que o período não teve Pix concluídos nem falhas.
+                                properties:
+                                  current:
+                                    type: number
+                                    nullable: true
+                                  previous:
+                                    type: number
+                                    nullable: true
+                                  difference_percentage_points:
+                                    type: number
+                                    nullable: true
+                      trend:
+                        type: object
+                        description: Valores e quantidades de Pix concluídos agrupados por dia em períodos de até 31 dias e por semana nos períodos maiores. Cada bucket contém o intervalo equivalente do período anterior.
+                        properties:
+                          granularity:
+                            type: string
+                            enum: [day, week]
+                          buckets:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                start_date:
+                                  type: string
+                                  format: date
+                                end_date:
+                                  type: string
+                                  format: date
+                                amount_cents:
+                                  type: integer
+                                completed_count:
+                                  type: integer
+                                comparison:
+                                  type: object
+                                  properties:
+                                    start_date:
+                                      type: string
+                                      format: date
+                                    end_date:
+                                      type: string
+                                      format: date
+                                    amount_cents:
+                                      type: integer
+                                    completed_count:
+                                      type: integer
+                      users:
+                        type: object
+                        properties:
+                          active:
+                            type: integer
+                            description: Usuários com pelo menos uma conta ativa, no estado atual.
+                      accounts:
+                        type: object
+                        properties:
+                          closed:
+                            type: integer
+                            description: Contas encerradas, no estado atual.
+                      fraud:
+                        type: object
+                        properties:
+                          open_over_24_hours:
+                            type: integer
+                            description: Denúncias atualmente abertas há pelo menos 24 horas.
+                          open_over_72_hours:
+                            type: integer
+                            description: Denúncias atualmente abertas há pelo menos 72 horas.
+                          median_resolution_hours:
+                            type: number
+                            nullable: true
+                            description: Mediana de horas corridas até resolução/arquivamento das denúncias decididas no período.
+                      refunds:
+                        type: object
+                        properties:
+                          approval_rate:
+                            type: number
+                            nullable: true
+                            description: Percentual aprovado entre pedidos aprovados ou rejeitados no período.
+                          rejection_rate:
+                            type: number
+                            nullable: true
+                          pending_over_24_hours:
+                            type: integer
+                            description: Pedidos atualmente pendentes há pelo menos 24 horas.
+                          pending_over_72_hours:
+                            type: integer
+                          median_review_hours:
+                            type: number
+                            nullable: true
+                            description: Mediana de horas corridas até decisão dos pedidos decididos no período.
+                  error:
+                    nullable: true
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '406':
+          $ref: '#/components/responses/NotAcceptable'
 
   /api/v1/transfers:
     post:

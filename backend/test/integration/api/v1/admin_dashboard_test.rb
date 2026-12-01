@@ -43,6 +43,100 @@ class Api::V1::AdminDashboardTest < ActionDispatch::IntegrationTest
     assert response.parsed_body.dig("data", "items").is_a?(Array)
   end
 
+  test "last user activity remains visible after logout" do
+    raw_token, access_token = ApiAccessToken.issue!(user: @customer)
+    last_activity = 2.minutes.ago.change(usec: 0)
+    access_token.update!(last_used_at: last_activity)
+
+    delete "/api/v1/auth/token",
+      headers: { "Authorization" => "Bearer #{raw_token}" },
+      as: :json
+    assert_response :no_content
+
+    get "/api/v1/admin/users?search=#{ERB::Util.url_encode(@customer.email)}",
+      headers: @headers,
+      as: :json
+
+    assert_response :ok
+    user_data = response.parsed_body.dig("data", "items").first
+    assert_equal last_activity.iso8601, user_data["last_active_at"]
+    assert_not user_data["online"]
+  end
+
+  test "operator can load complete transaction details" do
+    source_account = accounts(:one)
+    transaction = Transaction.create!(
+      amount: 125.50,
+      source_account: source_account,
+      destination_account: @customer_account,
+      end_to_end_id: SecureRandom.hex(16),
+      pix_key_used: @customer.email,
+      description: "Demonstração de transferência",
+      status: :completed,
+      latitude: -23.55,
+      longitude: -46.63
+    )
+    TransactionEvent.create!(
+      transaction_record: transaction,
+      source_account: source_account,
+      destination_account: @customer_account,
+      amount: transaction.amount,
+      previous_status: "processing",
+      current_status: "completed",
+      reason: "Transferência concluída"
+    )
+    RefundRequest.create!(
+      pix_transaction: transaction,
+      requested_by: @operator,
+      category: "operational_error",
+      reason: "Solicitação para teste"
+    )
+    FraudReport.create!(
+      reporter: @customer,
+      reported_account: source_account,
+      pix_transaction: transaction,
+      category: "suspicious_activity",
+      description: "Denúncia vinculada para teste"
+    )
+
+    get "/api/v1/admin/transactions/#{transaction.id}", headers: @headers, as: :json
+
+    assert_response :ok
+    data = response.parsed_body.dig("data")
+    assert_equal transaction.end_to_end_id, data["end_to_end_id"]
+    assert_equal "Demonstração de transferência", data["description"]
+    assert_equal @customer.email, data["pix_key_used"]
+    assert_equal @operator.email, data.dig("source", "owner_email")
+    assert_equal @customer.email, data.dig("destination", "owner_email")
+    assert_equal 1, data["events"].length
+    assert_equal 1, data["refund_requests"].length
+    assert_equal 1, data["fraud_reports"].length
+    assert_equal "-23.55", data["latitude"]
+    assert_equal "-46.63", data["longitude"]
+  end
+
+  test "operator can download an account statement as PDF" do
+    period = Date.current
+    Transaction.create!(
+      amount: 25.50,
+      source_account: accounts(:one),
+      destination_account: @customer_account,
+      end_to_end_id: SecureRandom.hex(16),
+      pix_key_used: @customer.email,
+      description: "Transferência para teste",
+      status: :completed,
+      created_at: Time.current
+    )
+
+    get "/api/v1/admin/accounts/#{@customer_account.id}/reports/statement?month=#{period.month}&year=#{period.year}",
+      headers: @headers.merge("Accept" => "application/json")
+
+    assert_response :ok
+    assert_equal "application/pdf", response.media_type
+    assert_includes response.headers["Content-Disposition"], "attachment"
+    assert_equal "%PDF-", response.body.byteslice(0, 5)
+  end
+
   test "operator can manage user, revoke sessions, and manage accounts" do
     ApiAccessToken.issue!(user: @customer)
 

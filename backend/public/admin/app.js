@@ -1,9 +1,42 @@
 const API = "/api/v1";
+const initialTheme = localStorage.getItem("pix_admin_theme") === "light" ? "light" : "dark";
+document.documentElement.dataset.theme = initialTheme;
 let token = sessionStorage.getItem("pix_admin_token");
 let operator = JSON.parse(sessionStorage.getItem("pix_admin_user") || "null");
 
 const money = (cents) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((cents || 0) / 100);
+const formatNumber = (value, maximumFractionDigits = 2) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(value ?? 0);
+const formatPercent = (value) => `${formatNumber(value, 1)}%`;
 const dateTime = (value) => value ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "-";
+const dateOnly = (value) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(new Date(`${value}T12:00:00`));
+const STATUS_LABELS = {
+  active: "Ativa",
+  approved: "Aprovada",
+  blocked: "Bloqueada",
+  cancelled: "Cancelada",
+  closed: "Encerrada",
+  completed: "Concluída",
+  dismissed: "Arquivada",
+  failed: "Falhou",
+  inactive: "Inativa",
+  pending: "Pendente",
+  processing: "Em processamento",
+  refund_pending: "Estorno Pendente",
+  refund_rejected: "Estorno Recusado",
+  refunded: "Estornada",
+  rejected: "Rejeitada",
+  resolved: "Resolvida",
+  suspended: "Suspensa",
+  under_review: "Em análise"
+};
+const TRANSACTION_STATUS_GROUP_LABELS = {
+  completed: "Concluídas",
+  processing: "Em processamento",
+  failed: "Falhas",
+  cancelled: "Canceladas",
+  refunded: "Estornadas"
+};
+const statusLabel = (status) => STATUS_LABELS[status] || status;
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
   "&": "&amp;",
   "<": "&lt;",
@@ -39,6 +72,62 @@ async function api(path, options = {}) {
   }
   if (!response.ok) throw new Error(body.error?.message || body.detail || body.error || "Erro ao carregar dados");
   return body.data;
+}
+
+function currentMonth() {
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+}
+
+async function downloadFile(path, filename, contentType) {
+  let response;
+  try {
+    response = await fetch(API + path, {
+      headers: { "Authorization": "Bearer " + token, "Accept": "application/json" }
+    });
+  } catch (_) {
+    throw new Error("Não foi possível acessar a API. Verifique se o backend está em execução.");
+  }
+
+  if (response.status === 401) {
+    sessionStorage.clear();
+    token = null;
+    location.reload();
+    return;
+  }
+  if (!response.ok) {
+    let body;
+    try {
+      body = await response.json();
+    } catch (_) {
+      throw new Error("O servidor respondeu em um formato inválido.");
+    }
+    throw new Error(body.error?.message || body.detail || body.error || "Não foi possível gerar o arquivo.");
+  }
+  if (!response.headers.get("content-type")?.includes(contentType)) {
+    throw new Error("O servidor respondeu em um formato inválido.");
+  }
+
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function downloadAccountStatement(accountId, monthValue) {
+  const monthMatch = /^(\d{4})-(\d{2})$/.exec(monthValue);
+  if (!monthMatch) throw new Error("Selecione o mês do extrato.");
+
+  const query = new URLSearchParams({ month: monthMatch[2], year: monthMatch[1] });
+  await downloadFile(
+    `/admin/accounts/${accountId}/reports/statement?${query}`,
+    `extrato_conta_${accountId}_${monthValue}.pdf`,
+    "application/pdf"
+  );
 }
 
 document.getElementById("login-form").addEventListener("submit", async (event) => {
@@ -97,6 +186,7 @@ function switchView(viewName) {
 
 function refreshCurrentView(viewName = document.querySelector(".nav-item.active")?.dataset.view || "overview") {
   if (viewName === "overview") loadOverview();
+  if (viewName === "analytics") loadAdminReports();
   if (viewName === "refunds") loadRefunds(document.getElementById("refund-status-filter").value);
   if (viewName === "reports") loadReports(document.getElementById("report-status-filter").value);
   if (viewName === "users") loadUsers(document.getElementById("user-search").value);
@@ -110,10 +200,90 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 });
 
 document.getElementById("refresh-btn").addEventListener("click", () => refreshCurrentView());
+document.getElementById("admin-report-apply").addEventListener("click", loadAdminReports);
+document.getElementById("admin-report-export-csv").addEventListener("click", () => exportAdminReport("csv"));
+document.getElementById("admin-report-export-pdf").addEventListener("click", () => exportAdminReport("pdf"));
 
 function markUpdated() {
   const el = document.getElementById("last-updated");
   if (el) el.textContent = "Atualizado às " + new Intl.DateTimeFormat("pt-BR", { timeStyle: "medium" }).format(new Date());
+}
+
+function comparisonChangeLabel(metric) {
+  if (metric.change_percent === null) {
+    return metric.difference === 0 ? "Sem variação" : "Sem base anterior";
+  }
+  return `${metric.change_percent > 0 ? "+" : ""}${formatPercent(metric.change_percent)}`;
+}
+
+function comparisonCard(label, metric, formatter) {
+  return `
+    <article class="report-comparison-card">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(comparisonChangeLabel(metric))}</strong>
+      <small>Atual: ${escapeHtml(formatter(metric.current))} · anterior: ${escapeHtml(formatter(metric.previous))}</small>
+    </article>`;
+}
+
+function comparisonPercentagePointCard(label, metric) {
+  const difference = metric.difference_percentage_points;
+  let change;
+  if (difference !== null) {
+    change = `${difference > 0 ? "+" : ""}${formatNumber(difference, 1)} p.p.`;
+  } else {
+    change = metric.previous === null ? "Sem base anterior" : "Sem dados no período atual";
+  }
+  const percentage = (value) => value === null ? "—" : formatPercent(value);
+  return `
+    <article class="report-comparison-card">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(change)}</strong>
+      <small>Atual: ${escapeHtml(percentage(metric.current))} · anterior: ${escapeHtml(percentage(metric.previous))}</small>
+    </article>`;
+}
+
+function reportTrendLabel(bucket, granularity) {
+  const start = dateOnly(bucket.start_date).slice(0, 5);
+  return granularity === "day" ? start : `${start}–${dateOnly(bucket.end_date).slice(0, 5)}`;
+}
+
+function renderReportTrend(series) {
+  const buckets = series.buckets || [];
+  const maxAmount = buckets.reduce((maximum, bucket) =>
+    Math.max(maximum, Number(bucket.amount_cents || 0), Number(bucket.comparison.amount_cents || 0)), 1
+  );
+  const granularityLabel = series.granularity === "day" ? "Por dia" : "Por semana";
+  document.getElementById("admin-report-trend-granularity").textContent = granularityLabel;
+  const chart = document.getElementById("admin-report-trend");
+  chart.classList.toggle("weekly", series.granularity === "week");
+  chart.setAttribute("aria-label", `Valor e quantidade de Pix concluídos agrupados ${series.granularity === "day" ? "por dia" : "por semana"}, comparados ao período anterior`);
+  chart.innerHTML = buckets.length ? buckets.map((bucket) => {
+    const currentAmount = Number(bucket.amount_cents || 0);
+    const previousAmount = Number(bucket.comparison.amount_cents || 0);
+    const currentHeight = Math.max(2, Math.round(currentAmount / maxAmount * 124));
+    const previousHeight = Math.max(2, Math.round(previousAmount / maxAmount * 124));
+    const currentCount = Number(bucket.completed_count || 0);
+    const previousCount = Number(bucket.comparison.completed_count || 0);
+    const title = `Atual (${dateOnly(bucket.start_date)}–${dateOnly(bucket.end_date)}): ${money(currentAmount)} · ${formatNumber(currentCount)} Pix. Anterior (${dateOnly(bucket.comparison.start_date)}–${dateOnly(bucket.comparison.end_date)}): ${money(previousAmount)} · ${formatNumber(previousCount)} Pix.`;
+    return `
+      <div class="report-trend-column" title="${escapeHtml(title)}">
+        <div class="report-trend-bars">
+          <span class="report-trend-bar current" style="height:${currentHeight}px"></span>
+          <span class="report-trend-bar previous" style="height:${previousHeight}px"></span>
+        </div>
+        <small>${escapeHtml(currentCount)} / ${escapeHtml(previousCount)}</small>
+        <span>${escapeHtml(reportTrendLabel(bucket, series.granularity))}</span>
+      </div>`;
+  }).join("") : `<p class="last-updated">Sem dados para o período selecionado.</p>`;
+}
+
+function durationLabel(hours) {
+  if (hours === null) return "Sem decisões no período";
+  return hours < 1 ? `${formatNumber(hours * 60, 0)} min` : `${formatNumber(hours, 1)} h`;
+}
+
+function optionalPercent(value) {
+  return value === null ? "Sem decisões no período" : formatPercent(value);
 }
 
 function updateBadges(queues = {}) {
@@ -127,6 +297,21 @@ function updateBadges(queues = {}) {
   fBadge.classList.toggle("hidden", fCount === 0);
 }
 
+function applyTheme(theme) {
+  const isLight = theme === "light";
+  document.documentElement.dataset.theme = isLight ? "light" : "dark";
+  localStorage.setItem("pix_admin_theme", isLight ? "light" : "dark");
+  const button = document.getElementById("theme-toggle");
+  button.textContent = isLight ? "☾ Tema escuro" : "☀ Tema claro";
+  button.setAttribute("aria-label", isLight ? "Ativar tema escuro" : "Ativar tema claro");
+  button.title = isLight ? "Ativar tema escuro" : "Ativar tema claro";
+}
+
+document.getElementById("theme-toggle").addEventListener("click", () => {
+  applyTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+});
+applyTheme(initialTheme);
+
 async function loadOverview() {
   try {
     const data = await api("/admin/overview");
@@ -135,12 +320,15 @@ async function loadOverview() {
     const scheduled = data.scheduled_transfers || { pending: 0, pending_amount_cents: 0 };
     const insights = data.insights || {};
     const trendPct = Number(insights.today_vs_avg_pct || 0);
-    const trendLabel = trendPct > 0 ? `+${trendPct}% vs média 7d` : `${trendPct}% vs média 7d`;
+    const trendLabel = `${trendPct > 0 ? "+" : ""}${formatPercent(trendPct)} vs média diária dos últimos 7 dias`;
+    const averageKeys = Number(insights.avg_keys_per_account || 0);
+    const formattedAverageKeys = formatNumber(averageKeys);
+    const averageKeysLabel = averageKeys === 1 ? "1 chave ativa por conta" : `${formattedAverageKeys} chaves ativas por conta`;
     const insightCards = [
-      [ "Tendência hoje", `${trendLabel} (${money(insights.daily_avg_cents || 0)}/dia)`, trendPct >= 0 ? "up" : "warn" ],
-      [ "Maior transferência", money(insights.max_transaction_cents || 0), "info" ],
-      [ "Estornos & Risco", `${insights.refund_rate ?? 0}% (${money(insights.refunded_cents || 0)})`, (insights.refund_rate || 0) > 10 ? "warn" : "info" ],
-      [ "Saldo bloqueado / DICT", `${money(insights.blocked_balance_cents || 0)} · ${insights.avg_keys_per_account ?? 0} chaves/conta`, (insights.blocked_balance_cents || 0) > 0 ? "warn" : "up" ]
+      [ "Variação do volume concluído hoje", `${trendLabel} · média diária ${money(insights.daily_avg_cents || 0)}`, trendPct >= 0 ? "up" : "warn" ],
+      [ "Maior transferência concluída", money(insights.max_transaction_cents || 0), "info" ],
+      [ "Taxa de estorno (por quantidade)", `${formatPercent(insights.refund_rate)} · ${money(insights.refunded_cents || 0)} devolvidos`, (insights.refund_rate || 0) > 10 ? "warn" : "info" ],
+      [ "Risco e chaves Pix", `${money(insights.blocked_balance_cents || 0)} em contas bloqueadas · ${averageKeysLabel}`, (insights.blocked_balance_cents || 0) > 0 ? "warn" : "up" ]
     ];
     document.getElementById("insights-strip").innerHTML = insightCards.map(([ title, value, tone ]) =>
       `<div class="insight-pill ${escapeHtml(tone)}"><span>${escapeHtml(title)}</span><strong>${escapeHtml(value)}</strong></div>`
@@ -148,13 +336,13 @@ async function loadOverview() {
 
     const cards = [
       [ "Usuários cadastrados", data.total_users, `${data.active_users} com conta ativa`, "active" ],
-      [ "Usuários online", data.online_users, "Sessões válidas", "info" ],
-      [ "Contas & Bloqueios", data.active_accounts, `${data.blocked_accounts} bloqueadas por fraude`, data.blocked_accounts > 0 ? "warn" : "active" ],
-      [ "Saldo sob custódia", money(data.total_balance_cents), `${data.total_accounts} contas totais`, "info" ],
-      [ "Volume movimentado", money(data.total_moved_cents), `${money(data.moved_today_cents)} hoje`, "active" ],
-      [ "Ticket médio", money(data.average_ticket_cents), `${data.success_rate ?? 100}% de sucesso`, "active" ],
-      [ "Chaves PIX ativas", pixKeys.active, `${pixKeys.suspended} suspensas`, pixKeys.suspended > 0 ? "warn" : "active" ],
-      [ "Agendamentos", scheduled.pending, `${money(scheduled.pending_amount_cents)} pendentes`, "info" ]
+      [ "Usuários com sessão válida", data.online_users, "Não indica atividade em tempo real", "info" ],
+      [ "Contas ativas", data.active_accounts, `${data.blocked_accounts} com bloqueio antifraude`, data.blocked_accounts > 0 ? "warn" : "active" ],
+      [ "Saldo total nas contas", money(data.total_balance_cents), `${data.total_accounts} contas cadastradas`, "info" ],
+      [ "Total transferido (concluídas)", money(data.total_moved_cents), `${money(data.moved_today_cents)} concluídos hoje`, "active" ],
+      [ "Valor médio por transferência", money(data.average_ticket_cents), `${formatPercent(data.success_rate ?? 100)} das finalizadas foram concluídas`, "active" ],
+      [ "Chaves Pix ativas", pixKeys.active, `${pixKeys.suspended} suspensas`, pixKeys.suspended > 0 ? "warn" : "active" ],
+      [ "Agendamentos pendentes", scheduled.pending, `${money(scheduled.pending_amount_cents)} em transferências agendadas`, "info" ]
     ];
     document.getElementById("stats-grid").innerHTML = cards.map(([ label, value, note, tone ]) =>
       `<article class="stat-card"><span class="stat-label">${escapeHtml(label)}</span><strong class="stat-value">${escapeHtml(value)}</strong><span class="stat-note ${escapeHtml(tone)}">${escapeHtml(note)}</span></article>`
@@ -164,13 +352,13 @@ async function loadOverview() {
     document.getElementById("volume-chart").innerHTML = data.daily.map((item) => {
       const height = Math.max(5, Math.round(item.amount_cents / max * 140));
       const day = new Date(item.date + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "");
-      return `<div class="bar-column" title="${escapeHtml(money(item.amount_cents))} (${escapeHtml(item.count)} ops)"><span class="bar-count">${escapeHtml(item.count)}</span><div class="bar" style="height:${height}px"></div><span>${escapeHtml(day)}</span></div>`;
+      const transferLabel = item.count === 1 ? "transferência" : "transferências";
+      return `<div class="bar-column" title="${escapeHtml(money(item.amount_cents))} (${escapeHtml(item.count)} ${transferLabel})"><span class="bar-count">${escapeHtml(item.count)}</span><div class="bar" style="height:${height}px"></div><span>${escapeHtml(day)}</span></div>`;
     }).join("");
 
     const totalStatus = Object.values(data.status_counts).reduce((sum, count) => sum + count, 0) || 1;
-    const labels = { completed: "Concluídas", processing: "Processando", failed: "Falhas", cancelled: "Canceladas", refunded: "Estornadas" };
     document.getElementById("status-list").innerHTML = Object.entries(data.status_counts).map(([ status, count ]) =>
-      `<div class="status-row"><span>${escapeHtml(labels[status] || status)}</span><div class="status-track"><div class="status-fill ${escapeHtml(status)}" style="width:${count / totalStatus * 100}%"></div></div><strong>${escapeHtml(count)}</strong></div>`
+      `<div class="status-row"><span>${escapeHtml(TRANSACTION_STATUS_GROUP_LABELS[status] || status)}</span><div class="status-track"><div class="status-fill ${escapeHtml(status)}" style="width:${count / totalStatus * 100}%"></div></div><strong>${escapeHtml(count)}</strong></div>`
     ).join("") || `<p class="last-updated">Sem transações.</p>`;
 
     const keyEntries = Object.entries(pixKeys.by_type || {});
@@ -191,25 +379,135 @@ async function loadOverview() {
       `<tr><td><strong>${escapeHtml(acc.owner_name)}</strong></td><td><small>${escapeHtml(acc.account_number)}</small></td><td>${escapeHtml(acc.tx_count)}</td><td><strong>${escapeHtml(money(acc.sent_cents))}</strong></td><td>${escapeHtml(money(acc.balance_cents))}</td></tr>`
     ).join("") || `<tr><td colspan="5">Nenhuma movimentação concluída.</td></tr>`;
 
-    document.getElementById("recent-rows").innerHTML = data.recent_transactions.map((item) => {
-      let badgeClass = item.status;
-      let badgeLabel = item.status;
-      if (item.status === "refund_rejected") {
-        badgeClass = "failed";
-        badgeLabel = "Estorno Recusado";
-      } else if (item.status === "refund_pending") {
-        badgeClass = "processing";
-        badgeLabel = "Estorno Pendente";
-      } else if (item.status === "refunded") {
-        badgeClass = "refunded";
-        badgeLabel = "Estornada";
-      } else if (item.status === "completed") {
-        badgeClass = "completed";
-        badgeLabel = "Concluída";
-      }
-      return `<tr><td><strong>${escapeHtml(item.source.owner_name)}</strong><br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${badgeClass}">${escapeHtml(badgeLabel)}</span></td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`;
-    }).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada.</td></tr>`;
+    document.getElementById("recent-rows").innerHTML = data.recent_transactions.map((item) =>
+      `<tr><td><strong>${escapeHtml(item.source.owner_name)}</strong><br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span></td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`
+    ).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+function reportDateValue(date) {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function adminReportDates() {
+  const startField = document.getElementById("admin-report-start");
+  const endField = document.getElementById("admin-report-end");
+  const today = new Date();
+  if (!startField.value) startField.value = reportDateValue(new Date(today.getFullYear(), today.getMonth(), 1));
+  if (!endField.value) endField.value = reportDateValue(today);
+
+  if (startField.value > endField.value) {
+    throw new Error("A data inicial não pode ser posterior à data final.");
+  }
+  return { startDate: startField.value, endDate: endField.value };
+}
+
+function reportDetailRow(label, value) {
+  return `<div class="report-detail-row"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`;
+}
+
+async function loadAdminReports() {
+  try {
+    const dates = adminReportDates();
+    const query = new URLSearchParams({ start_date: dates.startDate, end_date: dates.endDate });
+    const data = await api(`/admin/reports?${query}`);
+    const transactions = data.transactions;
+    const comparison = data.comparison;
+    const cards = [
+      [ "Valor movimentado", money(transactions.total_moved_cents), `${transactions.completed_count} Pix concluídos`, "active" ],
+      [ "Movimentações no período", transactions.total, `${transactions.failed_count} ${transactions.failed_count === 1 ? "falha" : "falhas"}`, "info" ],
+      [ "Ticket médio", money(transactions.average_ticket_cents), "Somente Pix concluídos", "info" ],
+      [ "Taxa de sucesso", transactions.success_rate === null ? "Sem dados no período" : formatPercent(transactions.success_rate), "Concluídas ÷ (concluídas + falhas)", "active" ],
+      [ "Usuários cadastrados", data.users.total, `${data.users.active} com conta ativa · ${data.users.created_in_period} novos no período`, "info" ],
+      [ "Contas ativas", data.accounts.active, `${data.accounts.closed} encerradas · ${data.accounts.fraud_blocked} bloqueadas por fraude`, data.accounts.fraud_blocked > 0 ? "warn" : "active" ],
+      [ "Chaves canceladas", data.pix_keys.cancelled_in_period, `${data.pix_keys.cancelled} canceladas atualmente`, "info" ],
+      [ "Estornos realizados", data.refunds.refunded_count, `${money(data.refunds.refunded_cents)} devolvidos`, "info" ]
+    ];
+    document.getElementById("admin-report-cards").innerHTML = cards.map(([ label, value, note, tone ]) =>
+      `<article class="stat-card"><span class="stat-label">${escapeHtml(label)}</span><strong class="stat-value">${escapeHtml(value)}</strong><span class="stat-note ${escapeHtml(tone)}">${escapeHtml(note)}</span></article>`
+    ).join("");
+
+    const comparisonPeriod = comparison.period;
+    document.getElementById("admin-report-comparison-period").textContent =
+      `Comparado a ${dateOnly(comparisonPeriod.start_date)}–${dateOnly(comparisonPeriod.end_date)}`;
+    document.getElementById("admin-report-comparison").innerHTML = [
+      comparisonCard("Valor movimentado", comparison.transactions.total_moved_cents, money),
+      comparisonCard("Pix concluídos", comparison.transactions.completed_count, formatNumber),
+      comparisonPercentagePointCard("Taxa de sucesso", comparison.transactions.success_rate),
+      comparisonCard("Denúncias recebidas", comparison.fraud.created_in_period, formatNumber),
+      comparisonCard("Valor devolvido", comparison.refunds.refunded_cents, money)
+    ].join("");
+    renderReportTrend(data.trend);
+
+    const statusTotal = Math.max(transactions.total, 1);
+    document.getElementById("admin-report-status-list").innerHTML = Object.entries(TRANSACTION_STATUS_GROUP_LABELS).map(([ status, label ]) => {
+      const count = transactions.status_counts[status] || 0;
+      return `<div class="status-row"><span>${label}</span><div class="status-track"><div class="status-fill ${status}" style="width:${count / statusTotal * 100}%"></div></div><strong>${escapeHtml(count)}</strong></div>`;
+    }).join("");
+
+    document.getElementById("admin-report-keys-list").innerHTML = [
+      reportDetailRow("Ativas", data.pix_keys.active),
+      reportDetailRow("Suspensas", data.pix_keys.suspended),
+      reportDetailRow("Canceladas no período", data.pix_keys.cancelled_in_period),
+      reportDetailRow("Canceladas no total", data.pix_keys.cancelled)
+    ].join("");
+    document.getElementById("admin-report-fraud-list").innerHTML = [
+      reportDetailRow("Recebidas no período", data.fraud.created_in_period),
+      reportDetailRow("Resolvidas no período", data.fraud.resolved_in_period),
+      reportDetailRow("Arquivadas no período", data.fraud.dismissed_in_period),
+      reportDetailRow("Pendentes / em análise", data.fraud.open),
+      reportDetailRow("Em aberto há 24h ou mais (fila atual)", data.fraud.open_over_24_hours),
+      reportDetailRow("Em aberto há 72h ou mais (fila atual)", data.fraud.open_over_72_hours),
+      reportDetailRow("Mediana até resolução (horas corridas)", durationLabel(data.fraud.median_resolution_hours)),
+      reportDetailRow("Bloqueios no período", data.accounts.fraud_blocks_in_period)
+    ].join("");
+    document.getElementById("admin-report-refunds-list").innerHTML = [
+      reportDetailRow("Pedidos no período", data.refunds.requested_in_period),
+      reportDetailRow("Aprovados no período", data.refunds.approved_in_period),
+      reportDetailRow("Rejeitados no período", data.refunds.rejected_in_period),
+      reportDetailRow("Taxa de aprovação", optionalPercent(data.refunds.approval_rate)),
+      reportDetailRow("Taxa de rejeição", optionalPercent(data.refunds.rejection_rate)),
+      reportDetailRow("Pendentes agora", data.refunds.pending),
+      reportDetailRow("Pendentes há 24h ou mais (fila atual)", data.refunds.pending_over_24_hours),
+      reportDetailRow("Pendentes há 72h ou mais (fila atual)", data.refunds.pending_over_72_hours),
+      reportDetailRow("Mediana até decisão (horas corridas)", durationLabel(data.refunds.median_review_hours)),
+      reportDetailRow("Valor devolvido", money(data.refunds.refunded_cents))
+    ].join("");
+
+    document.getElementById("admin-report-transactions").innerHTML = data.latest_transactions.map((transaction) =>
+      `<tr>
+        <td><strong>${escapeHtml(dateTime(transaction.created_at))}</strong><br><small>${escapeHtml(transaction.end_to_end_id)}</small></td>
+        <td>${escapeHtml(transaction.source_name)}</td>
+        <td>${escapeHtml(transaction.destination_name)}</td>
+        <td><strong>${escapeHtml(money(transaction.amount_cents))}</strong></td>
+        <td><span class="badge ${escapeHtml(transaction.status)}">${escapeHtml(statusLabel(transaction.status))}</span></td>
+      </tr>`
+    ).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada neste período.</td></tr>`;
+    markUpdated();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+async function exportAdminReport(format) {
+  try {
+    const dates = adminReportDates();
+    const query = new URLSearchParams({
+      start_date: dates.startDate,
+      end_date: dates.endDate,
+      format
+    });
+    const contentType = format === "csv" ? "text/csv" : "application/pdf";
+    await downloadFile(
+      `/admin/reports?${query}`,
+      `relatorio_administrativo_${dates.startDate}_${dates.endDate}.${format}`,
+      contentType
+    );
   } catch (error) {
     alert(error.message);
   }
@@ -234,7 +532,7 @@ async function loadRefunds(status = "pending") {
         <td>${escapeHtml(tx.source_owner)} (${escapeHtml(tx.source_account)})<br><small>→ ${escapeHtml(tx.destination_owner)} (${escapeHtml(tx.destination_account)})</small></td>
         <td><strong>${escapeHtml(money(tx.amount_cents))}</strong><br><small>Saldo dest: ${escapeHtml(money(tx.destination_balance_cents))}</small></td>
         <td class="cell-wrap"><strong>${escapeHtml(req.category)}</strong>: ${escapeHtml(req.reason)}</td>
-        <td><span class="badge ${escapeHtml(req.status)}">${escapeHtml(req.status)}</span></td>
+        <td><span class="badge ${escapeHtml(req.status)}">${escapeHtml(statusLabel(req.status))}</span></td>
         <td>${actions}</td>
       </tr>`;
     }).join("") || `<tr><td colspan="7">Nenhuma solicitação de estorno encontrada.</td></tr>`;
@@ -264,7 +562,7 @@ async function loadReports(status = "pending") {
         <td><strong>${escapeHtml(acc.owner_name)}</strong><br><small>Conta ${escapeHtml(acc.account_number)} · Saldo ${escapeHtml(money(acc.balance_cents))}</small></td>
         <td class="cell-wrap"><strong>${escapeHtml(rep.category)}</strong>: ${escapeHtml(rep.description)}</td>
         <td><strong>${escapeHtml(acc.total_reports_count)} reports</strong><br>${acc.fraud_blocked ? '<span class="badge failed">Bloqueada</span>' : '<span class="badge active">Ativa</span>'}</td>
-        <td><span class="badge ${escapeHtml(rep.status)}">${escapeHtml(rep.status)}</span></td>
+        <td><span class="badge ${escapeHtml(rep.status)}">${escapeHtml(statusLabel(rep.status))}</span></td>
         <td>${actions}</td>
       </tr>`;
     }).join("") || `<tr><td colspan="7">Nenhuma denúncia encontrada.</td></tr>`;
@@ -287,7 +585,7 @@ async function loadUsers(search = "") {
       `<tr>
         <td><div class="person"><div class="mini-avatar">${escapeHtml(user.name.charAt(0).toUpperCase())}</div><div><strong>${escapeHtml(user.name)}</strong><span>${escapeHtml(user.email)}</span></div></div></td>
         <td>${user.role === "operator" ? "Operador" : "Cliente"}</td>
-        <td><span class="badge ${escapeHtml(user.status)}">${user.status === "active" ? "Ativo" : "Inativo"}</span>${user.online ? ' <span class="badge active">online</span>' : ""}</td>
+        <td><span class="badge ${escapeHtml(user.status)}">${user.status === "active" ? "Ativo" : "Inativo"}</span>${user.online ? ' <span class="badge active">Sessão válida</span>' : ""}</td>
         <td>${escapeHtml(user.accounts_count)}</td>
         <td><strong>${escapeHtml(money(user.balance_cents))}</strong></td>
         <td>${escapeHtml(dateTime(user.last_active_at))}</td>
@@ -326,7 +624,7 @@ async function loadPixKeys() {
         <td><strong>${escapeHtml(k.key_type.toUpperCase())}</strong></td>
         <td>${escapeHtml(k.key_value)}</td>
         <td><strong>${escapeHtml(k.owner_name)}</strong><br><small>Conta ${escapeHtml(k.account_number)}</small></td>
-        <td><span class="badge ${escapeHtml(k.status)}">${escapeHtml(k.status)}</span></td>
+        <td><span class="badge ${escapeHtml(k.status)}">${escapeHtml(statusLabel(k.status))}</span></td>
         <td>${escapeHtml(dateTime(k.created_at))}</td>
         <td><div class="btn-group">${actions.join("") || "-"}</div></td>
       </tr>`;
@@ -342,31 +640,132 @@ async function loadTransactions(status = "") {
   try {
     const data = await api("/admin/transactions?per_page=50" + (status ? "&status=" + encodeURIComponent(status) : ""));
     document.getElementById("transactions-rows").innerHTML = data.items.map((item) => {
-      let badgeClass = item.status;
-      let badgeLabel = item.status;
-      if (item.status === "refund_rejected") {
-        badgeClass = "failed";
-        badgeLabel = "Estorno Recusado";
-      } else if (item.status === "refund_pending") {
-        badgeClass = "processing";
-        badgeLabel = "Estorno Pendente";
-      } else if (item.status === "refunded") {
-        badgeClass = "refunded";
-        badgeLabel = "Estornada";
-      } else if (item.status === "completed") {
-        badgeClass = "completed";
-        badgeLabel = "Concluída";
-      } else if (item.status === "cancelled") {
-        badgeClass = "failed";
-        badgeLabel = "Cancelada";
-      } else if (item.status === "failed") {
-        badgeClass = "failed";
-        badgeLabel = "Falhou";
-      }
-      const note = item.refund && item.refund.decision_note ? `<br><small style="color:var(--text-muted);font-style:italic">Nota: ${escapeHtml(item.refund.decision_note)}</small>` : "";
-      return `<tr><td><small>${escapeHtml(item.end_to_end_id || item.id)}</small></td><td>${escapeHtml(item.source.owner_name)}<br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>${note}</td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`;
-    }).join("") || `<tr><td colspan="6">Nenhuma movimentação encontrada.</td></tr>`;
+      const note = item.refund && item.refund.decision_note
+        ? `<br><small style="color:var(--muted);font-style:italic">Nota: ${escapeHtml(item.refund.decision_note)}</small>`
+        : "";
+      return `<tr class="transaction-row" data-transaction-id="${escapeHtml(item.id)}" tabindex="0" aria-label="Detalhes da movimentação ${escapeHtml(item.end_to_end_id || item.id)}">
+        <td><small>${escapeHtml(item.end_to_end_id || item.id)}</small></td>
+        <td>${escapeHtml(item.source.owner_name)}<br><small>${escapeHtml(item.source.account_number)}</small></td>
+        <td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td>
+        <td><strong>${escapeHtml(money(item.amount_cents))}</strong></td>
+        <td><span class="badge ${escapeHtml(item.status)}">${escapeHtml(statusLabel(item.status))}</span>${note}</td>
+        <td>${escapeHtml(dateTime(item.created_at))}</td>
+        <td><button class="btn-sm" data-action="transaction-details" data-id="${escapeHtml(item.id)}">Ver detalhes</button></td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="7">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+document.getElementById("transactions-rows").addEventListener("click", (event) => {
+  if (event.target.closest("button")) return;
+  const row = event.target.closest("tr[data-transaction-id]");
+  if (row) openTransactionModal(row.dataset.transactionId);
+});
+
+document.getElementById("transactions-rows").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  const row = event.target.closest("tr[data-transaction-id]");
+  if (!row) return;
+  event.preventDefault();
+  openTransactionModal(row.dataset.transactionId);
+});
+
+function detailField(label, value) {
+  return `<div class="detail-item"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value ?? "-")}</dd></div>`;
+}
+
+function renderTransactionAccount(title, account) {
+  return `
+    <section class="modal-section">
+      <h3>${escapeHtml(title)}</h3>
+      <dl class="detail-grid">
+        ${detailField("Titular", account.owner_name)}
+        ${detailField("E-mail", account.owner_email)}
+        ${detailField("Agência", account.agency_number)}
+        ${detailField("Conta", account.account_number)}
+        ${detailField("Situação", statusLabel(account.status))}
+        ${detailField("Saldo atual", money(account.balance_cents))}
+        ${detailField("Bloqueio antifraude", account.fraud_blocked ? account.fraud_block_reason || "Sim" : "Não")}
+      </dl>
+    </section>`;
+}
+
+async function openTransactionModal(transactionId) {
+  try {
+    const transaction = await api(`/admin/transactions/${transactionId}`);
+    const modal = document.getElementById("admin-modal");
+    const location = transaction.latitude && transaction.longitude
+      ? `${transaction.latitude}, ${transaction.longitude}`
+      : "Não informada";
+    const events = transaction.events.map((event) => `
+      <tr>
+        <td>${escapeHtml(dateTime(event.created_at))}</td>
+        <td>${escapeHtml(event.previous_status ? statusLabel(event.previous_status) : "-")} → ${escapeHtml(statusLabel(event.current_status))}</td>
+        <td>${escapeHtml(event.reason || "-")}</td>
+        <td>${escapeHtml(money(event.amount_cents))}</td>
+        <td>${escapeHtml(event.latitude && event.longitude ? `${event.latitude}, ${event.longitude}` : "-")}</td>
+      </tr>`).join("") || `<tr><td colspan="5">Nenhuma alteração de status registrada.</td></tr>`;
+    const refundRequests = transaction.refund_requests.map((request) => `
+      <tr>
+        <td>#${escapeHtml(request.id)}</td>
+        <td>${escapeHtml(statusLabel(request.status))}</td>
+        <td>${escapeHtml(request.category)}</td>
+        <td>${escapeHtml(request.reason)}</td>
+        <td>${escapeHtml(request.decision_note || "-")}</td>
+        <td>${escapeHtml(request.requested_by)}</td>
+        <td>${escapeHtml(request.reviewed_by || "-")}</td>
+        <td>${escapeHtml(dateTime(request.created_at))}</td>
+      </tr>`).join("") || `<tr><td colspan="8">Nenhuma solicitação de estorno vinculada.</td></tr>`;
+    const fraudReports = transaction.fraud_reports.map((report) => `
+      <tr>
+        <td>#${escapeHtml(report.id)}</td>
+        <td>${escapeHtml(statusLabel(report.status))}</td>
+        <td>${escapeHtml(report.category)}</td>
+        <td>${escapeHtml(report.description)}</td>
+        <td>${escapeHtml(report.resolution_note || "-")}</td>
+        <td>${escapeHtml(report.reporter)}</td>
+        <td>${escapeHtml(dateTime(report.created_at))}</td>
+      </tr>`).join("") || `<tr><td colspan="7">Nenhuma denúncia vinculada.</td></tr>`;
+
+    document.getElementById("admin-modal-title").textContent = `Movimentação #${transaction.id}`;
+    document.getElementById("admin-modal-body").innerHTML = `
+      <section class="modal-section">
+        <h3>Dados da movimentação</h3>
+        <dl class="detail-grid">
+          ${detailField("End-to-end ID", transaction.end_to_end_id)}
+          ${detailField("Status", statusLabel(transaction.status))}
+          ${detailField("Valor", money(transaction.amount_cents))}
+          ${detailField("Chave Pix utilizada", transaction.pix_key_used)}
+          ${detailField("Descrição", transaction.description)}
+          ${detailField("Motivo da falha", transaction.failure_reason)}
+          ${detailField("Criada em", dateTime(transaction.created_at))}
+          ${detailField("Atualizada em", dateTime(transaction.updated_at))}
+          ${detailField("Cancelada em", dateTime(transaction.cancelled_at))}
+          ${detailField("Estornada em", dateTime(transaction.refunded_at))}
+          ${detailField("Localização", location)}
+        </dl>
+      </section>
+      <div class="details-grid">
+        ${renderTransactionAccount("Origem", transaction.source)}
+        ${renderTransactionAccount("Destino", transaction.destination)}
+      </div>
+      <section class="modal-section">
+        <h3>Histórico de status</h3>
+        <div class="table-wrap"><table><thead><tr><th>Data</th><th>Transição</th><th>Motivo</th><th>Valor</th><th>Localização</th></tr></thead><tbody>${events}</tbody></table></div>
+      </section>
+      <section class="modal-section">
+        <h3>Solicitações de estorno</h3>
+        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Status</th><th>Categoria</th><th>Motivo</th><th>Decisão</th><th>Solicitante</th><th>Revisor</th><th>Data</th></tr></thead><tbody>${refundRequests}</tbody></table></div>
+      </section>
+      <section class="modal-section">
+        <h3>Denúncias vinculadas</h3>
+        <div class="table-wrap"><table><thead><tr><th>ID</th><th>Status</th><th>Categoria</th><th>Descrição</th><th>Resolução</th><th>Denunciante</th><th>Data</th></tr></thead><tbody>${fraudReports}</tbody></table></div>
+      </section>
+    `;
+    modal.showModal();
   } catch (error) {
     alert(error.message);
   }
@@ -427,11 +826,17 @@ async function openUserModal(userId) {
                 <small>Limite diário: R$ ${escapeHtml(acc.daily_limit)}</small>
               </div>
               <div class="btn-group">
-                <span class="badge ${escapeHtml(acc.status)}">${escapeHtml(acc.status)}</span>
+                <span class="badge ${escapeHtml(acc.status)}">${escapeHtml(statusLabel(acc.status))}</span>
                 ${acc.fraud_blocked ? '<span class="badge failed">Fraude</span>' : ""}
               </div>
             </div>
             ${acc.fraud_blocked ? `<small style="color:var(--red)">Motivo do bloqueio: ${escapeHtml(acc.fraud_block_reason)}</small>` : ""}
+            <div class="statement-export">
+              <label for="statement-month-${escapeHtml(acc.id)}">Mês do extrato
+                <input id="statement-month-${escapeHtml(acc.id)}" type="month" value="${currentMonth()}" required>
+              </label>
+              <button type="button" class="btn-sm" data-action="download-statement" data-id="${escapeHtml(acc.id)}">Baixar extrato PDF</button>
+            </div>
             <div class="btn-group">
               ${acc.fraud_blocked
                 ? `<button class="btn-sm success" data-action="unblock-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desbloquear Fraude</button>`
@@ -474,9 +879,7 @@ document.addEventListener("submit", async (event) => {
 
 document.addEventListener("click", async (event) => {
   const btn = event.target.closest("button");
-  if (!btn) return;
-
-  if (btn.id === "revoke-sessions-btn") {
+  if (btn?.id === "revoke-sessions-btn") {
     const userId = btn.dataset.id;
     if (!confirm("Revogar todas as sessões ativas deste usuário?")) return;
     try {
@@ -488,12 +891,15 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
-  const action = btn.dataset.action;
-  const id = btn.dataset.id;
+  const actionTarget = event.target.closest("[data-action]");
+  const action = actionTarget?.dataset.action;
+  const id = actionTarget?.dataset.id;
   if (!action || !id) return;
 
   try {
-    if (action === "approve-refund") {
+    if (action === "transaction-details") {
+      await openTransactionModal(id);
+    } else if (action === "approve-refund") {
       if (!confirm("Aprovar estorno e transferir o valor de volta ao remetente?")) return;
       const note = prompt("Observação da aprovação (opcional):") || "";
       await api(`/admin/refund_requests/${id}/approve`, { method: "POST", body: JSON.stringify({ decision_note: note }) });
@@ -523,28 +929,30 @@ document.addEventListener("click", async (event) => {
       loadOverview();
     } else if (action === "manage-user") {
       openUserModal(id);
+    } else if (action === "download-statement") {
+      await downloadAccountStatement(id, document.getElementById(`statement-month-${id}`).value);
     } else if (action === "block-account") {
       const reason = prompt("Motivo do bloqueio antifraude:");
       if (!reason) return;
       await api(`/admin/accounts/${id}/block_fraud`, { method: "PATCH", body: JSON.stringify({ reason }) });
-      openUserModal(btn.dataset.userId);
+      openUserModal(actionTarget.dataset.userId);
     } else if (action === "unblock-account") {
       if (!confirm("Remover bloqueio antifraude desta conta?")) return;
       await api(`/admin/accounts/${id}/unblock_fraud`, { method: "PATCH" });
-      openUserModal(btn.dataset.userId);
+      openUserModal(actionTarget.dataset.userId);
     } else if (action === "limit-account") {
-      const daily_limit = prompt("Novo limite diário (R$):", btn.dataset.limit || "5000.00");
+      const daily_limit = prompt("Novo limite diário (R$):", actionTarget.dataset.limit || "5000.00");
       if (!daily_limit) return;
       await api(`/admin/accounts/${id}/limit`, { method: "PATCH", body: JSON.stringify({ daily_limit }) });
-      openUserModal(btn.dataset.userId);
+      openUserModal(actionTarget.dataset.userId);
     } else if (action === "close-account") {
       if (!confirm("Desativar/encerrar esta conta? (Apenas contas com saldo R$ 0,00 podem ser encerradas)")) return;
       await api(`/admin/accounts/${id}/close`, { method: "PATCH" });
-      openUserModal(btn.dataset.userId);
+      openUserModal(actionTarget.dataset.userId);
     } else if (action === "reopen-account") {
       if (!confirm("Reativar esta conta?")) return;
       await api(`/admin/accounts/${id}/reopen`, { method: "PATCH" });
-      openUserModal(btn.dataset.userId);
+      openUserModal(actionTarget.dataset.userId);
     } else if (action === "unblock-key") {
       await api(`/admin/pix_keys/${id}/unblock`, { method: "PATCH" });
       loadPixKeys();
