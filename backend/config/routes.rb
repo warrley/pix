@@ -25,6 +25,9 @@ Rails.application.routes.draw do
         end
         resources :accounts, only: [] do
           member do
+            put :block
+            patch :block
+            delete :block, action: :unblock
             patch :block_fraud
             patch :unblock_fraud
             patch :limit, to: "accounts#update_limit"
@@ -56,6 +59,9 @@ Rails.application.routes.draw do
       post "auth/signup", to: "auth#signup", as: :auth_signup
       delete "auth/token", to: "auth#destroy"
       resources :users, only: [ :create, :show, :update, :destroy ] do
+        member do
+          patch :password
+        end
         resources :accounts, only: [ :index ]
       end
       get "users/:user_id/reports/transactions",
@@ -64,6 +70,9 @@ Rails.application.routes.draw do
         defaults: { format: :json }
       resources :accounts, only: [ :create, :show, :destroy ] do
         member do
+          put :block, to: "account_security#block"
+          patch :block, to: "account_security#block"
+          delete :block, to: "account_security#unblock"
           patch :block_fraud, to: "account_security#block_fraud"
           patch :unblock_fraud, to: "account_security#unblock_fraud"
           get :limit, to: "account_limits#show"

@@ -23,7 +23,7 @@ module Api
             online_users: active_tokens.distinct.count(:user_id),
             total_accounts: Account.count,
             active_accounts: active_accounts_count,
-            blocked_accounts: Account.where(fraud_blocked: true).count,
+            blocked_accounts: Account.where("fraud_blocked = TRUE OR status = 'blocked'").count,
             total_balance_cents: Account.sum(:balance_cents),
             total_transactions: Transaction.count,
             transactions_today: Transaction.where(created_at: today..Time.current).count,
@@ -52,7 +52,7 @@ module Api
               max_transaction_cents: completed.maximum(:amount_cents) || 0,
               refunded_cents: Transaction.refunded.sum(:amount_cents),
               refund_rate: settled_total.positive? ? ((refunded_count.to_f / settled_total) * 100).round(1) : 0.0,
-              blocked_balance_cents: Account.where(fraud_blocked: true).sum(:balance_cents),
+              blocked_balance_cents: Account.where("fraud_blocked = TRUE OR status = 'blocked'").sum(:balance_cents),
               geolocated_transactions: Transaction.where.not(latitude: nil, longitude: nil).count,
               avg_keys_per_account: active_accounts_count.positive? ? (active_keys_count.to_f / active_accounts_count).round(2) : 0.0
             },
@@ -299,6 +299,8 @@ module Api
             balance_cents: account.balance_cents,
             fraud_blocked: account.fraud_blocked,
             fraud_block_reason: account.fraud_block_reason,
+            block_category: account.block_category,
+            block_reason: account.block_reason,
             owner_name: account.user.name,
             owner_email: account.user.email
           }

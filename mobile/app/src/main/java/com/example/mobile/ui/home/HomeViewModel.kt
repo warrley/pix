@@ -124,7 +124,7 @@ class HomeViewModel(
             accountRepository.getAccounts(user.id)
                 .onSuccess { accounts ->
                     accounts.forEach { account ->
-                        if (account.status == "fraud_blocked" && account.id !in notifiedFraudBlockedAccounts) {
+                        if (account.isBlocked && account.id !in notifiedFraudBlockedAccounts) {
                             notifiedFraudBlockedAccounts.add(account.id)
                             _fraudBlockedEvents.tryEmit(account.accountNumber)
                         }

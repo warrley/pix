@@ -51,16 +51,13 @@ module Api
             )
 
             if ActiveModel::Type::Boolean.new.cast(params[:block_account]) && !@fraud_report.reported_account.fraud_blocked?
-              @fraud_report.reported_account.update!(
-                fraud_blocked: true,
-                fraud_blocked_at: Time.current,
-                fraud_block_reason: note.presence || "Blocked via fraud report ##{@fraud_report.id}"
-              )
+              block_reason = note.presence || "Blocked via fraud report ##{@fraud_report.id}"
+              @fraud_report.reported_account.apply_block(category: "fraud", reason: block_reason)
               Security::AuditLogger.record(event: "account_fraud_blocked", actor: current_user, resource: @fraud_report.reported_account, request: request)
               log_admin_action!(
                 action: "account_fraud_blocked",
                 target: @fraud_report.reported_account,
-                details: { reason: @fraud_report.reported_account.fraud_block_reason, fraud_report_id: @fraud_report.id }
+                details: { category: "fraud", reason: block_reason, fraud_report_id: @fraud_report.id }
               )
             end
 

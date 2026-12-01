@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileScreen(
+    onOpenChangePassword: () -> Unit = {},
     onBack: () -> Unit,
     viewModel: EditProfileViewModel = viewModel(factory = EditProfileViewModel.Factory)
 ) {
@@ -269,6 +271,29 @@ fun EditProfileScreen(
                         fontSize = 16.sp
                     )
                 }
+            }
+
+            OutlinedButton(
+                onClick = onOpenChangePassword,
+                enabled = !state.isSaving && !state.isUpdatingPhoto,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Alterar senha",
+                    color = colors.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                )
             }
         }
     }

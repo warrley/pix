@@ -86,4 +86,29 @@ class HomeViewModelTest {
         assertTrue(store.load(7L).smsEnabled)
         assertFalse(store.load(7L).emailEnabled)
     }
+
+    @Test
+    fun detectsFraudBlockedAccountFlag() {
+        val blockedAccount = AccountResponse(
+            id = 42L,
+            accountNumber = "999888",
+            balance = "100.00",
+            status = "active",
+            fraudBlocked = true,
+            blockCategory = "fraud",
+            blockReason = "Atividade suspeita"
+        )
+        assertTrue(blockedAccount.isBlocked)
+        assertFalse(blockedAccount.isActive)
+        val accountRepo = object : AccountRepository {
+            override suspend fun getAccounts(userId: Long) = Result.success(listOf(blockedAccount))
+            override suspend fun createAccount(agencyNumber: String) = Result.failure<AccountResponse>(UnsupportedOperationException())
+            override suspend fun closeAccount(id: Long) = Result.success(Unit)
+            override suspend fun getLimit(accountId: Long) = Result.failure<AccountLimitResponse>(UnsupportedOperationException())
+            override suspend fun updateLimit(accountId: Long, dailyLimit: String) = Result.failure<AccountLimitResponse>(UnsupportedOperationException())
+        }
+        val vm = HomeViewModel(FakeAuthRepo(), accountRepo, FakeTransferRepo())
+        vm.refresh()
+        assertTrue(vm.uiState.value.selectedAccount?.isBlocked == true)
+    }
 }

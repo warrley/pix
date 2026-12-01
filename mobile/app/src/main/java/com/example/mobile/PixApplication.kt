@@ -9,6 +9,7 @@ import com.example.mobile.network.KeystoreBiometricCredentialStore
 import com.example.mobile.network.KtorAccountRemoteDataSource
 import com.example.mobile.network.KtorAuthRemoteDataSource
 import com.example.mobile.network.KtorClient
+import com.example.mobile.network.KtorFraudReportRemoteDataSource
 import com.example.mobile.network.KtorPixKeyRemoteDataSource
 import com.example.mobile.network.KtorScheduledTransferRemoteDataSource
 import com.example.mobile.network.KtorTransferRemoteDataSource
@@ -24,9 +25,11 @@ import com.example.mobile.repository.AccountRepository
 import com.example.mobile.repository.AuthRepository
 import com.example.mobile.repository.DefaultAccountRepository
 import com.example.mobile.repository.DefaultAuthRepository
+import com.example.mobile.repository.DefaultFraudReportRepository
 import com.example.mobile.repository.DefaultPixKeyRepository
 import com.example.mobile.repository.DefaultScheduledTransferRepository
 import com.example.mobile.repository.DefaultTransferRepository
+import com.example.mobile.repository.FraudReportRepository
 import com.example.mobile.repository.PixKeyRepository
 import com.example.mobile.repository.ScheduledTransferRepository
 import com.example.mobile.repository.TransferRepository
@@ -65,6 +68,9 @@ class AppContainer(context: Context) {
     }
     val scheduledTransferRepository: ScheduledTransferRepository by lazy {
         DefaultScheduledTransferRepository(KtorScheduledTransferRemoteDataSource(client))
+    }
+    val fraudReportRepository: FraudReportRepository by lazy {
+        DefaultFraudReportRepository(KtorFraudReportRemoteDataSource(client))
     }
 }
 

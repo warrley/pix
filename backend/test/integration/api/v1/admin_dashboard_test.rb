@@ -168,6 +168,22 @@ class Api::V1::AdminDashboardTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_not @customer_account.reload.fraud_blocked?
 
+    put "/api/v1/admin/accounts/#{@customer_account.id}/block",
+      params: { category: "administrative", reason: "KYC review pending" },
+      headers: @headers,
+      as: :json
+    assert_response :ok
+    assert_equal "blocked", @customer_account.reload.status
+    assert_equal "administrative", @customer_account.block_category
+    assert_equal "KYC review pending", @customer_account.block_reason
+
+    delete "/api/v1/admin/accounts/#{@customer_account.id}/block",
+      headers: @headers,
+      as: :json
+    assert_response :ok
+    assert_equal "active", @customer_account.reload.status
+    assert_nil @customer_account.block_category
+
     patch "/api/v1/admin/accounts/#{@customer_account.id}/limit",
       params: { daily_limit: "9500.00" },
       headers: @headers,

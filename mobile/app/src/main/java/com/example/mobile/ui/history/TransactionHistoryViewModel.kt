@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mobile.container
+import com.example.mobile.model.FraudReportCategory
 import com.example.mobile.model.StatementEntry
+import com.example.mobile.repository.FraudReportRepository
 import com.example.mobile.repository.TransferRepository
 import com.example.mobile.util.daysAgoIsoDate
 import com.example.mobile.util.todayIsoDate
@@ -41,8 +43,11 @@ data class TransactionHistoryUiState(
     val customEndDate: String? = null,
     val isLoading: Boolean = true,
     val isRefunding: Boolean = false,
+    val isReportingFraud: Boolean = false,
     val error: String? = null,
     val refundError: String? = null,
+    val reportError: String? = null,
+    val reportedTransactionIds: Set<Long> = emptySet(),
     val message: String? = null
 ) {
     val filteredEntries: List<StatementEntry>
@@ -69,6 +74,7 @@ data class TransactionHistoryUiState(
 class TransactionHistoryViewModel(
     private val accountId: Long,
     private val repository: TransferRepository,
+    private val fraudReportRepository: FraudReportRepository? = null,
     private val todayProvider: () -> String = { todayIsoDate() },
     private val daysAgoProvider: (Int) -> String = { daysAgoIsoDate(it) }
 ) : ViewModel() {
@@ -147,8 +153,57 @@ class TransactionHistoryViewModel(
         _uiState.update { it.copy(refundError = null) }
     }
 
+    fun clearReportError() {
+        _uiState.update { it.copy(reportError = null) }
+    }
+
     fun clearMessage() {
         _uiState.update { it.copy(message = null) }
+    }
+
+    fun reportFraud(
+        entry: StatementEntry,
+        category: FraudReportCategory,
+        description: String,
+        onSuccess: () -> Unit
+    ) {
+        val cleanDescription = description.trim()
+        if (cleanDescription.length < 5) {
+            _uiState.update { it.copy(reportError = "Descreva o ocorrido com pelo menos 5 caracteres.") }
+            return
+        }
+        val reportRepo = fraudReportRepository ?: run {
+            _uiState.update { it.copy(reportError = "Serviço de denúncias indisponível.") }
+            return
+        }
+        if (_uiState.value.isReportingFraud) return
+
+        _uiState.update { it.copy(isReportingFraud = true, reportError = null, message = null) }
+        viewModelScope.launch {
+            reportRepo.reportByTransaction(
+                transactionId = entry.id,
+                category = category.apiValue,
+                description = cleanDescription
+            )
+                .onSuccess { created ->
+                    _uiState.update { current ->
+                        current.copy(
+                            isReportingFraud = false,
+                            reportedTransactionIds = current.reportedTransactionIds + entry.id,
+                            message = "Denúncia #${created.id} registrada com sucesso para análise antifraude!"
+                        )
+                    }
+                    onSuccess()
+                }
+                .onFailure { e ->
+                    _uiState.update {
+                        it.copy(
+                            isReportingFraud = false,
+                            reportError = e.message ?: "Não foi possível registrar a denúncia."
+                        )
+                    }
+                }
+        }
     }
 
     fun refundTransaction(
@@ -217,7 +272,10 @@ class TransactionHistoryViewModel(
 
     companion object {
         fun factory(accountId: Long): ViewModelProvider.Factory = viewModelFactory {
-            initializer { TransactionHistoryViewModel(accountId, container().transferRepository) }
+            initializer {
+                val c = container()
+                TransactionHistoryViewModel(accountId, c.transferRepository, c.fraudReportRepository)
+            }
         }
     }
 }

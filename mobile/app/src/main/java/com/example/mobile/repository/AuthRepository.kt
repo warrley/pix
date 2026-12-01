@@ -1,5 +1,6 @@
 package com.example.mobile.repository
 
+import com.example.mobile.model.PasswordChangeRequest
 import com.example.mobile.model.SignUpRequest
 import com.example.mobile.model.UserResponse
 import com.example.mobile.model.UserUpdateRequest
@@ -17,6 +18,11 @@ interface AuthRepository {
     suspend fun signUp(request: SignUpRequest): Result<UserResponse>
     suspend fun login(email: String, password: String): Result<UserResponse>
     suspend fun updateProfile(name: String, email: String, phone: String?): Result<UserResponse>
+    suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        newPasswordConfirmation: String
+    ): Result<UserResponse> = Result.failure(UnsupportedOperationException())
     suspend fun logout()
     fun acknowledgeExpiration()
 }
@@ -51,6 +57,28 @@ class DefaultAuthRepository(
             )
         ).onSuccess { updated ->
             sessionStore.updateUser(updated)
+        }
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        newPasswordConfirmation: String
+    ): Result<UserResponse> {
+        val currentUser = sessionStore.session.value?.user
+            ?: return Result.failure(ApiException("Sessão expirada. Faça login novamente."))
+        val dataSource = userRemote
+            ?: return Result.failure(ApiException("Serviço de senha indisponível."))
+        return dataSource.changePassword(
+            id = currentUser.id,
+            request = PasswordChangeRequest(
+                currentPassword = currentPassword,
+                newPassword = newPassword,
+                newPasswordConfirmation = newPasswordConfirmation
+            )
+        ).map { token ->
+            sessionStore.start(Session(token.accessToken, token.user))
+            token.user
         }
     }
 
