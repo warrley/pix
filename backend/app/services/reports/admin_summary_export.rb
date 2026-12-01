@@ -11,6 +11,8 @@ module Reports
       "processing" => "Em processamento",
       "failed" => "Falhas",
       "cancelled" => "Canceladas",
+      "refund_pending" => "Estorno pendente",
+      "refund_rejected" => "Estorno recusado",
       "refunded" => "Estornadas"
     }.freeze
 

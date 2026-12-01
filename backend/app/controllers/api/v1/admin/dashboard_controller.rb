@@ -203,15 +203,7 @@ module Api
 
         def transaction_admin_data(transaction)
           latest_refund = transaction.latest_refund_request
-          effective_status = if transaction.status == "refunded" || latest_refund&.status == "approved"
-            "refunded"
-          elsif latest_refund&.status == "rejected"
-            "refund_rejected"
-          elsif latest_refund&.status == "pending"
-            "refund_pending"
-          else
-            transaction.status
-          end
+          effective_status = transaction.effective_admin_status
 
           refund_data = if latest_refund
             {

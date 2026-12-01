@@ -274,7 +274,7 @@ module Reports
     end
 
     def latest_transactions(relation)
-      relation.includes(source_account: :user, destination_account: :user)
+      relation.includes({ source_account: :user }, { destination_account: :user }, :latest_refund_request)
         .order(created_at: :desc)
         .limit(10)
         .map do |transaction|
@@ -282,7 +282,7 @@ module Reports
             id: transaction.id,
             end_to_end_id: transaction.end_to_end_id,
             amount_cents: transaction.amount_cents,
-            status: transaction.status,
+            status: transaction.effective_admin_status,
             created_at: transaction.created_at.iso8601,
             source_name: transaction.source_account.user.name,
             destination_name: transaction.destination_account.user.name
