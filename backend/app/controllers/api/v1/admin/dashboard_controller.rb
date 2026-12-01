@@ -86,8 +86,19 @@ module Api
         def transactions
           per_page = [ [ params.fetch(:per_page, 20).to_i, 100 ].min, 1 ].max
           page = [ params.fetch(:page, 1).to_i, 1 ].max
-          transactions = Transaction.includes(source_account: :user, destination_account: :user).order(created_at: :desc)
-          transactions = transactions.where(status: params[:status]) if Transaction.statuses.key?(params[:status])
+          transactions = Transaction.includes(
+            { source_account: :user },
+            { destination_account: :user },
+            :latest_refund_request
+          ).order(created_at: :desc)
+
+          if params[:status] == "refund_rejected"
+            transactions = transactions.joins(:refund_requests).where(refund_requests: { status: "rejected" })
+          elsif params[:status] == "refund_pending"
+            transactions = transactions.joins(:refund_requests).where(refund_requests: { status: "pending" })
+          elsif Transaction.statuses.key?(params[:status])
+            transactions = transactions.where(status: params[:status])
+          end
 
           total = transactions.count
           paginated = transactions.offset((page - 1) * per_page).limit(per_page)
@@ -134,7 +145,11 @@ module Api
         private
 
         def recent_transactions
-          Transaction.includes(source_account: :user, destination_account: :user)
+          Transaction.includes(
+            { source_account: :user },
+            { destination_account: :user },
+            :latest_refund_request
+          )
             .order(created_at: :desc)
             .limit(8)
             .map { |transaction| transaction_admin_data(transaction) }
@@ -171,12 +186,36 @@ module Api
         end
 
         def transaction_admin_data(transaction)
+          latest_refund = transaction.latest_refund_request
+          effective_status = if transaction.status == "refunded" || latest_refund&.status == "approved"
+            "refunded"
+          elsif latest_refund&.status == "rejected"
+            "refund_rejected"
+          elsif latest_refund&.status == "pending"
+            "refund_pending"
+          else
+            transaction.status
+          end
+
+          refund_data = if latest_refund
+            {
+              id: latest_refund.id,
+              status: latest_refund.status,
+              category: latest_refund.category,
+              reason: latest_refund.reason,
+              decision_note: latest_refund.decision_note,
+              reviewed_at: latest_refund.reviewed_at
+            }
+          end
+
           {
             id: transaction.id,
             end_to_end_id: transaction.end_to_end_id,
             amount_cents: transaction.amount_cents,
             amount: transaction.amount.to_s,
-            status: transaction.status,
+            status: effective_status,
+            raw_status: transaction.status,
+            refund: refund_data,
             description: transaction.description,
             source: account_summary(transaction.source_account),
             destination: account_summary(transaction.destination_account),

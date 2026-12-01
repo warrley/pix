@@ -80,8 +80,8 @@ tbody tr:last-child td { border-bottom:0; }
 .mini-avatar { width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#edf4ff;color:var(--blue);font-weight:800; }
 .badge { display:inline-flex;padding:5px 9px;border-radius:20px;font-size:11px;font-weight:800;text-transform:capitalize; }
 .badge.active,.badge.completed,.badge.approved,.badge.resolved { background:#dcf5ec;color:#087956; }
-.badge.processing,.badge.pending,.badge.under_review { background:#e7efff;color:#3168bb; }
-.badge.failed,.badge.cancelled,.badge.rejected,.badge.suspended { background:#fdeaea;color:#b33b3b; }
+.badge.processing,.badge.pending,.badge.under_review,.badge.refund_pending { background:#e7efff;color:#3168bb; }
+.badge.failed,.badge.cancelled,.badge.rejected,.badge.suspended,.badge.refund_rejected { background:#fdeaea;color:#b33b3b; }
 .badge.refunded,.badge.inactive,.badge.dismissed,.badge.closed { background:#eef1f5;color:#6d7988; }
 .toolbar-group { display:flex;gap:10px;align-items:center; }
 .toolbar input { width:240px;margin:0; }

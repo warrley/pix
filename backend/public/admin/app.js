@@ -191,9 +191,24 @@ async function loadOverview() {
       `<tr><td><strong>${escapeHtml(acc.owner_name)}</strong></td><td><small>${escapeHtml(acc.account_number)}</small></td><td>${escapeHtml(acc.tx_count)}</td><td><strong>${escapeHtml(money(acc.sent_cents))}</strong></td><td>${escapeHtml(money(acc.balance_cents))}</td></tr>`
     ).join("") || `<tr><td colspan="5">Nenhuma movimentação concluída.</td></tr>`;
 
-    document.getElementById("recent-rows").innerHTML = data.recent_transactions.map((item) =>
-      `<tr><td><strong>${escapeHtml(item.source.owner_name)}</strong><br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span></td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`
-    ).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada.</td></tr>`;
+    document.getElementById("recent-rows").innerHTML = data.recent_transactions.map((item) => {
+      let badgeClass = item.status;
+      let badgeLabel = item.status;
+      if (item.status === "refund_rejected") {
+        badgeClass = "failed";
+        badgeLabel = "Estorno Recusado";
+      } else if (item.status === "refund_pending") {
+        badgeClass = "processing";
+        badgeLabel = "Estorno Pendente";
+      } else if (item.status === "refunded") {
+        badgeClass = "refunded";
+        badgeLabel = "Estornada";
+      } else if (item.status === "completed") {
+        badgeClass = "completed";
+        badgeLabel = "Concluída";
+      }
+      return `<tr><td><strong>${escapeHtml(item.source.owner_name)}</strong><br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${badgeClass}">${escapeHtml(badgeLabel)}</span></td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`;
+    }).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
     alert(error.message);
@@ -326,9 +341,31 @@ document.getElementById("status-filter").addEventListener("change", (event) => l
 async function loadTransactions(status = "") {
   try {
     const data = await api("/admin/transactions?per_page=50" + (status ? "&status=" + encodeURIComponent(status) : ""));
-    document.getElementById("transactions-rows").innerHTML = data.items.map((item) =>
-      `<tr><td><small>${escapeHtml(item.end_to_end_id)}</small></td><td>${escapeHtml(item.source.owner_name)}<br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${escapeHtml(item.status)}">${escapeHtml(item.status)}</span></td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`
-    ).join("") || `<tr><td colspan="6">Nenhuma movimentação encontrada.</td></tr>`;
+    document.getElementById("transactions-rows").innerHTML = data.items.map((item) => {
+      let badgeClass = item.status;
+      let badgeLabel = item.status;
+      if (item.status === "refund_rejected") {
+        badgeClass = "failed";
+        badgeLabel = "Estorno Recusado";
+      } else if (item.status === "refund_pending") {
+        badgeClass = "processing";
+        badgeLabel = "Estorno Pendente";
+      } else if (item.status === "refunded") {
+        badgeClass = "refunded";
+        badgeLabel = "Estornada";
+      } else if (item.status === "completed") {
+        badgeClass = "completed";
+        badgeLabel = "Concluída";
+      } else if (item.status === "cancelled") {
+        badgeClass = "failed";
+        badgeLabel = "Cancelada";
+      } else if (item.status === "failed") {
+        badgeClass = "failed";
+        badgeLabel = "Falhou";
+      }
+      const note = item.refund && item.refund.decision_note ? `<br><small style="color:var(--text-muted);font-style:italic">Nota: ${escapeHtml(item.refund.decision_note)}</small>` : "";
+      return `<tr><td><small>${escapeHtml(item.end_to_end_id || item.id)}</small></td><td>${escapeHtml(item.source.owner_name)}<br><small>${escapeHtml(item.source.account_number)}</small></td><td>${escapeHtml(item.destination.owner_name)}<br><small>${escapeHtml(item.destination.account_number)}</small></td><td><strong>${escapeHtml(money(item.amount_cents))}</strong></td><td><span class="badge ${badgeClass}">${escapeHtml(badgeLabel)}</span>${note}</td><td>${escapeHtml(dateTime(item.created_at))}</td></tr>`;
+    }).join("") || `<tr><td colspan="6">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
     alert(error.message);

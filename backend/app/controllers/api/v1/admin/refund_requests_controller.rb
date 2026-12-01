@@ -90,6 +90,8 @@ module Api
             }
           )
 
+          TransactionNotificationJob.perform_later(@refund_request.transaction_id, "refund_rejected")
+
           render_success(serialize_request(@refund_request))
         end
 
