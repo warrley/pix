@@ -33,6 +33,16 @@ class Transaction < ApplicationRecord
     super(options).except("amount_cents").merge("amount" => Pix::Money.format_cents(amount_cents))
   end
 
+  # Returns the transaction status enriched with its latest refund request state for admin views.
+  def effective_admin_status
+    refund_status = latest_refund_request&.status
+    return "refunded" if status == "refunded" || refund_status == "approved"
+    return "refund_rejected" if refund_status == "rejected"
+    return "refund_pending" if refund_status == "pending"
+
+    status
+  end
+
   private
 
   def prevent_self_transfer

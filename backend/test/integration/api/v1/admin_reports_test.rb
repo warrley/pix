@@ -193,6 +193,40 @@ class Api::V1::AdminReportsTest < ActionDispatch::IntegrationTest
     assert_equal "period.invalid", response.parsed_body["code"]
   end
 
+  test "latest transactions in reports reflect pending and rejected refund requests" do
+    pending_tx = create_transaction(status: :completed, amount: 80.0, created_at: @event_time + 2.hours)
+    rejected_tx = create_transaction(status: :completed, amount: 40.0, created_at: @event_time + 1.hour)
+
+    RefundRequest.create!(
+      pix_transaction: pending_tx,
+      requested_by: @customer,
+      category: :fraud,
+      reason: "Estorno pendente",
+      created_at: @event_time + 2.hours
+    )
+    rejected_request = RefundRequest.create!(
+      pix_transaction: rejected_tx,
+      requested_by: @customer,
+      category: :fraud,
+      reason: "Estorno recusado",
+      created_at: @event_time + 1.hour
+    )
+    rejected_request.update!(status: :rejected, reviewed_by: @operator, reviewed_at: @event_time + 2.hours)
+
+    get report_path, headers: @headers, as: :json
+
+    assert_response :ok
+    latest = response.parsed_body.dig("data", "latest_transactions")
+    statuses_by_id = latest.index_by { |item| item["id"] }.transform_values { |item| item["status"] }
+    assert_equal "refund_pending", statuses_by_id[pending_tx.id]
+    assert_equal "refund_rejected", statuses_by_id[rejected_tx.id]
+
+    get "#{report_path}&format=csv", headers: @headers
+    assert_response :ok
+    assert_includes response.body, "Estorno pendente"
+    assert_includes response.body, "Estorno recusado"
+  end
+
   private
 
   def report_path
