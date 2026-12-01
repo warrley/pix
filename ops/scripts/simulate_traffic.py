@@ -182,8 +182,8 @@ class PixTrafficSimulator:
             try:
                 request_json(
                     self.base_url,
-                    "PATCH",
-                    f"/api/v1/accounts/{self.bob_account_id}/unblock_fraud",
+                    "DELETE",
+                    f"/api/v1/accounts/{self.bob_account_id}/block",
                     token=self.alice_token,
                 )
                 self.bob_fraud_blocked = False
@@ -205,7 +205,7 @@ class PixTrafficSimulator:
         request_json(
             self.base_url,
             "GET",
-            f"/api/v1/pix_keys/lookup?key_value={urllib.parse.quote(BOB_EMAIL)}",
+            f"/api/v1/pix_keys/lookup?key={urllib.parse.quote(BOB_EMAIL)}",
             token=self.alice_token,
         )
         request_json(self.base_url, "GET", f"/api/v1/accounts/{self.alice_account_id}/transfers", token=self.alice_token)
@@ -330,10 +330,10 @@ class PixTrafficSimulator:
         request_json(self.base_url, "GET", f"/api/v1/accounts/{self.alice_account_id}", token=self.bob_token)
         request_json(
             self.base_url,
-            "PATCH",
-            f"/api/v1/accounts/{self.alice_account_id}/block_fraud",
+            "PUT",
+            f"/api/v1/accounts/{self.alice_account_id}/block",
             token=self.bob_token,
-            payload={"reason": "Teste permissao"},
+            payload={"category": "fraud", "reason": "Teste permissao"},
         )
         request_json(self.base_url, "GET", f"/api/v1/rota-desconhecida-{self.cycle}", token=self.alice_token)
         request_json(self.base_url, "GET", "/metrics", token="metrics_token_invalido")
@@ -345,10 +345,10 @@ class PixTrafficSimulator:
             try:
                 request_json(
                     self.base_url,
-                    "PATCH",
-                    f"/api/v1/accounts/{self.bob_account_id}/block_fraud",
+                    "PUT",
+                    f"/api/v1/accounts/{self.bob_account_id}/block",
                     token=self.alice_token,
-                    payload={"reason": "Simulacao antifraude"},
+                    payload={"category": "fraud", "reason": "Simulacao antifraude"},
                 )
                 request_json(
                     self.base_url,
@@ -366,8 +366,8 @@ class PixTrafficSimulator:
             finally:
                 request_json(
                     self.base_url,
-                    "PATCH",
-                    f"/api/v1/accounts/{self.bob_account_id}/unblock_fraud",
+                    "DELETE",
+                    f"/api/v1/accounts/{self.bob_account_id}/block",
                     token=self.alice_token,
                 )
                 self.bob_fraud_blocked = False

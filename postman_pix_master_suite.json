@@ -18,22 +18,22 @@
     },
     {
       "key": "alice_user_id",
-      "value": "980190993",
+      "value": "1",
       "type": "string"
     },
     {
       "key": "bob_user_id",
-      "value": "980190994",
+      "value": "2",
       "type": "string"
     },
     {
       "key": "alice_account_id",
-      "value": "980190992",
+      "value": "1",
       "type": "string"
     },
     {
       "key": "bob_account_id",
-      "value": "980190993",
+      "value": "2",
       "type": "string"
     },
     {
@@ -182,7 +182,12 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('201 Created', () => { pm.response.to.have.status(201); pm.collectionVariables.set('alice_token', pm.response.json().data.access_token); });"
+                  "pm.test('201 Created', () => {",
+                  "  pm.response.to.have.status(201);",
+                  "  const data = pm.response.json().data;",
+                  "  pm.collectionVariables.set('alice_token', data.access_token);",
+                  "  if (data.user && data.user.id) { pm.collectionVariables.set('alice_user_id', String(data.user.id)); }",
+                  "});"
                 ]
               }
             }
@@ -292,7 +297,12 @@
               "listen": "test",
               "script": {
                 "exec": [
-                  "pm.test('200 OK', () => pm.response.to.have.status(200));"
+                  "pm.test('200 OK', () => {",
+                  "  pm.response.to.have.status(200);",
+                  "  const accounts = pm.response.json().data || [];",
+                  "  const active = accounts.find(a => a.status === 'active') || accounts[0];",
+                  "  if (active && active.id) { pm.collectionVariables.set('alice_account_id', String(active.id)); }",
+                  "});"
                 ]
               }
             }
@@ -314,7 +324,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\"account\": {\"user_id\": 980190993, \"agency_number\": \"0001\"}}"
+              "raw": "{\"account\": {\"user_id\": {{alice_user_id}}, \"agency_number\": \"0001\"}}"
             },
             "url": "{{base_url}}/api/v1/accounts"
           },
@@ -630,7 +640,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\"transfer\": {\"source_account_id\": 980190992, \"pix_key\": \"bob.test@example.com\", \"amount\": \"20.00\", \"description\": \"Teste completo\"}}"
+              "raw": "{\"transfer\": {\"source_account_id\": {{alice_account_id}}, \"pix_key\": \"bob.test@example.com\", \"amount\": \"20.00\", \"description\": \"Teste completo\"}}"
             },
             "url": "{{base_url}}/api/v1/transfers"
           },
