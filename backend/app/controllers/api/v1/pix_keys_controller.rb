@@ -22,11 +22,11 @@ module Api
 
         source_account_id = params[:source_account_id].to_i
         if source_account_id.positive? && pix_key.account_id == source_account_id
-          return render_error("Você não pode transferir para uma chave Pix da mesma conta.", status: :unprocessable_entity, code: "transfer.self_transfer")
+          return render_error("Você não pode transferir para uma chave Pix da mesma conta.", status: :unprocessable_content, code: "transfer.self_transfer")
         end
 
         if pix_key.account.user_id == current_user&.id
-          return render_error("Você não pode transferir para uma chave Pix do próprio usuário.", status: :unprocessable_entity, code: "transfer.self_user_transfer")
+          return render_error("Você não pode transferir para uma chave Pix do próprio usuário.", status: :unprocessable_content, code: "transfer.self_user_transfer")
         end
 
         render_success({

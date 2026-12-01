@@ -14,6 +14,7 @@ class ApiMetrics
     [ %r{\A/api-docs/openapi\.yaml\z}, "/api-docs/openapi.yaml" ],
     [ %r{\A/openapi\.yaml\z}, "/openapi.yaml" ],
     [ %r{\A/api/v1/auth/token\z}, "/api/v1/auth/token" ],
+    [ %r{\A/api/v1/auth/refresh\z}, "/api/v1/auth/refresh" ],
     [ %r{\A/api/v1/auth/signup\z}, "/api/v1/auth/signup" ],
     [ %r{\A/api/v1/users\z}, "/api/v1/users" ],
     [ %r{\A/api/v1/users/[^/]+\z}, "/api/v1/users/:id" ],

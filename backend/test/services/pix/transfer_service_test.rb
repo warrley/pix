@@ -75,7 +75,7 @@ class Pix::TransferServiceTest < ActiveSupport::TestCase
 
     assert_not partial.success?
     assert_equal "location.invalid", partial.error.code
-    assert_equal :unprocessable_entity, partial.error.http_status
+    assert_equal :unprocessable_content, partial.error.http_status
     assert_not out_of_range.success?
     assert_equal "location.invalid", out_of_range.error.code
   end
@@ -102,7 +102,7 @@ class Pix::TransferServiceTest < ActiveSupport::TestCase
 
     assert_not result.success?
     assert_equal "amount.invalid", result.error.code
-    assert_equal :unprocessable_entity, result.error.http_status
+    assert_equal :unprocessable_content, result.error.http_status
   end
 
   test "rejects transfer with insufficient funds without modifying balances and records failure" do

@@ -18,7 +18,7 @@ module Pix
         error = DomainError.new(
           code: "refund.missing_reason",
           message: "Reason is required to refund a transaction",
-          http_status: :unprocessable_entity
+          http_status: :unprocessable_content
         )
         record_refund_metric(status: "refund_rejected", error_code: error.code)
         return Result.new(success?: false, transaction: nil, error: error)
@@ -64,7 +64,7 @@ module Pix
             raise DomainFailure, DomainError.new(
               code: "refund.insufficient_funds",
               message: "Destination account has insufficient funds to process refund",
-              http_status: :unprocessable_entity
+              http_status: :unprocessable_content
             )
           end
 
@@ -94,7 +94,7 @@ module Pix
         error = DomainError.new(
           code: "transaction.refund_failed",
           message: e.message.presence || "Transaction could not be refunded",
-          http_status: :unprocessable_entity
+          http_status: :unprocessable_content
         )
         record_refund_metric(status: "refund_rejected", error_code: error.code)
         return Result.new(success?: false, transaction: nil, error: error)

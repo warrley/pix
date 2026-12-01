@@ -30,7 +30,7 @@ module Api
 
         def approve
           unless @refund_request.pending?
-            return render_error("Refund request was already #{@refund_request.status}", status: :unprocessable_entity)
+            return render_error("Refund request was already #{@refund_request.status}", status: :unprocessable_content)
           end
 
           result = Pix::RefundService.call(
@@ -65,12 +65,12 @@ module Api
 
         def reject
           unless @refund_request.pending?
-            return render_error("Refund request was already #{@refund_request.status}", status: :unprocessable_entity)
+            return render_error("Refund request was already #{@refund_request.status}", status: :unprocessable_content)
           end
 
           note = params[:decision_note].to_s.strip
           if note.blank?
-            return render_error("Decision note is required when rejecting a refund request", status: :unprocessable_entity)
+            return render_error("Decision note is required when rejecting a refund request", status: :unprocessable_content)
           end
 
           @refund_request.update!(

@@ -53,6 +53,7 @@ Rails.application.routes.draw do
       end
       resources :fraud_reports, only: [ :index, :create ]
       post "auth/token", to: "auth#create", as: :auth_token
+      post "auth/refresh", to: "auth#refresh", as: :auth_refresh
       post "auth/signup", to: "auth#signup", as: :auth_signup
       delete "auth/token", to: "auth#destroy"
       resources :users, only: [ :create, :show, :update, :destroy ] do

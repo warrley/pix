@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.mobile.container
 import com.example.mobile.model.FraudReportCategory
+import com.example.mobile.model.FraudReportResponse
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.repository.FraudReportRepository
 import com.example.mobile.repository.TransferRepository
@@ -47,9 +48,10 @@ data class TransactionHistoryUiState(
     val error: String? = null,
     val refundError: String? = null,
     val reportError: String? = null,
-    val reportedTransactionIds: Set<Long> = emptySet(),
+    val reportsByTransactionId: Map<Long, FraudReportResponse> = emptyMap(),
     val message: String? = null
 ) {
+    val reportedTransactionIds: Set<Long> get() = reportsByTransactionId.keys
     val filteredEntries: List<StatementEntry>
         get() {
             val query = searchQuery.trim().lowercase()
@@ -113,6 +115,20 @@ class TransactionHistoryViewModel(
                 }
                 .onFailure { e ->
                     _uiState.update { it.copy(isLoading = false, error = e.message) }
+                }
+        }
+        loadExistingFraudReports()
+    }
+
+    private fun loadExistingFraudReports() {
+        val reportRepo = fraudReportRepository ?: return
+        viewModelScope.launch {
+            reportRepo.listReports()
+                .onSuccess { reports ->
+                    val mapped = reports
+                        .filter { it.transactionId != null }
+                        .associateBy { it.transactionId!! }
+                    _uiState.update { it.copy(reportsByTransactionId = it.reportsByTransactionId + mapped) }
                 }
         }
     }
@@ -189,7 +205,7 @@ class TransactionHistoryViewModel(
                     _uiState.update { current ->
                         current.copy(
                             isReportingFraud = false,
-                            reportedTransactionIds = current.reportedTransactionIds + entry.id,
+                            reportsByTransactionId = current.reportsByTransactionId + (entry.id to created),
                             message = "Denúncia #${created.id} registrada com sucesso para análise antifraude!"
                         )
                     }

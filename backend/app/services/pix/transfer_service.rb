@@ -45,23 +45,23 @@ module Pix
           locked_destination = (locked_first.id == @destination_account.id) ? locked_first : locked_second
 
           if locked_source.fraud_blocked?
-            raise DomainFailure, DomainError.new(code: "account.fraud_blocked", message: "Source account is blocked for suspected fraud", http_status: :unprocessable_entity)
+            raise DomainFailure, DomainError.new(code: "account.fraud_blocked", message: "Source account is blocked for suspected fraud", http_status: :unprocessable_content)
           end
 
           if locked_source.status != "active"
-            raise DomainFailure, DomainError.new(code: "account.not_active", message: "Source account is not active", http_status: :unprocessable_entity)
+            raise DomainFailure, DomainError.new(code: "account.not_active", message: "Source account is not active", http_status: :unprocessable_content)
           end
 
           if locked_destination.fraud_blocked?
-            raise DomainFailure, DomainError.new(code: "account.fraud_blocked", message: "Destination account is blocked for suspected fraud", http_status: :unprocessable_entity)
+            raise DomainFailure, DomainError.new(code: "account.fraud_blocked", message: "Destination account is blocked for suspected fraud", http_status: :unprocessable_content)
           end
 
           if locked_destination.status == "closed"
-            raise DomainFailure, DomainError.new(code: "account.closed", message: "Destination account is closed", http_status: :unprocessable_entity)
+            raise DomainFailure, DomainError.new(code: "account.closed", message: "Destination account is closed", http_status: :unprocessable_content)
           end
 
           if locked_source.balance_cents < @amount_cents
-            raise DomainFailure, DomainError.new(code: "transfer.insufficient_funds", message: "Insufficient funds", http_status: :unprocessable_entity)
+            raise DomainFailure, DomainError.new(code: "transfer.insufficient_funds", message: "Insufficient funds", http_status: :unprocessable_content)
           end
 
           limit_error = TransferLimitPolicy.new(
@@ -100,7 +100,7 @@ module Pix
         failed_tx = record_failed_transaction("Transfer could not be completed")
         enqueue_notification(failed_tx, "failed")
         record_transfer_metric(status: "failed", error_code: "transfer.failed")
-        return Result.new(success?: false, transaction: failed_tx, error: DomainError.new(code: "transfer.failed", message: "Transfer could not be completed", http_status: :unprocessable_entity))
+        return Result.new(success?: false, transaction: failed_tx, error: DomainError.new(code: "transfer.failed", message: "Transfer could not be completed", http_status: :unprocessable_content))
       end
 
       enqueue_notification(transaction_record, "completed")
@@ -114,38 +114,38 @@ module Pix
       location_error = validate_location
       return location_error if location_error
 
-      return DomainError.new(code: "amount.invalid", message: "Amount must be a positive integer number of cents", http_status: :unprocessable_entity) unless @amount_cents.is_a?(Integer) && @amount_cents.positive?
-      return DomainError.new(code: "amount.limit_exceeded", message: "Amount exceeds the system transfer limit", http_status: :unprocessable_entity) if @amount_cents > Money::MAX_TRANSFER_CENTS
+      return DomainError.new(code: "amount.invalid", message: "Amount must be a positive integer number of cents", http_status: :unprocessable_content) unless @amount_cents.is_a?(Integer) && @amount_cents.positive?
+      return DomainError.new(code: "amount.limit_exceeded", message: "Amount exceeds the system transfer limit", http_status: :unprocessable_content) if @amount_cents > Money::MAX_TRANSFER_CENTS
 
       @source_account = Account.find_by(id: @source_account_id)
       return DomainError.new(code: "account.not_found", message: "Source account not found", http_status: :not_found) unless @source_account
-      return DomainError.new(code: "account.fraud_blocked", message: "Source account is blocked for suspected fraud", http_status: :unprocessable_entity) if @source_account.fraud_blocked?
-      return DomainError.new(code: "account.blocked", message: "Source account is blocked", http_status: :unprocessable_entity) if @source_account.blocked?
-      return DomainError.new(code: "account.closed", message: "Source account is closed", http_status: :unprocessable_entity) if @source_account.closed?
+      return DomainError.new(code: "account.fraud_blocked", message: "Source account is blocked for suspected fraud", http_status: :unprocessable_content) if @source_account.fraud_blocked?
+      return DomainError.new(code: "account.blocked", message: "Source account is blocked", http_status: :unprocessable_content) if @source_account.blocked?
+      return DomainError.new(code: "account.closed", message: "Source account is closed", http_status: :unprocessable_content) if @source_account.closed?
 
       normalized_key = self.class.normalize_key_value(@pix_key_raw)
       @pix_key = PixKey.active.find_by(key_value: normalized_key) || PixKey.find_by(key_value: normalized_key)
       return DomainError.new(code: "pix_key.not_found", message: "PIX key not found", http_status: :not_found) unless @pix_key
-      return DomainError.new(code: "pix_key.not_active", message: "PIX key is not active", http_status: :unprocessable_entity) unless @pix_key.active?
+      return DomainError.new(code: "pix_key.not_active", message: "PIX key is not active", http_status: :unprocessable_content) unless @pix_key.active?
 
       @destination_account = @pix_key.account
       if @expected_destination_account_id && @destination_account.id != @expected_destination_account_id
-        return DomainError.new(code: "pix_key.destination_changed", message: "PIX key destination changed", http_status: :unprocessable_entity)
+        return DomainError.new(code: "pix_key.destination_changed", message: "PIX key destination changed", http_status: :unprocessable_content)
       end
       return DomainError.new(code: "account.not_found", message: "Destination account not found", http_status: :not_found) unless @destination_account
-      return DomainError.new(code: "account.fraud_blocked", message: "Destination account is blocked for suspected fraud", http_status: :unprocessable_entity) if @destination_account.fraud_blocked?
-      return DomainError.new(code: "account.closed", message: "Destination account is closed", http_status: :unprocessable_entity) if @destination_account.closed?
+      return DomainError.new(code: "account.fraud_blocked", message: "Destination account is blocked for suspected fraud", http_status: :unprocessable_content) if @destination_account.fraud_blocked?
+      return DomainError.new(code: "account.closed", message: "Destination account is closed", http_status: :unprocessable_content) if @destination_account.closed?
 
       if @source_account.id == @destination_account.id
-        return DomainError.new(code: "transfer.self_transfer", message: "Self-transfers are not allowed", http_status: :unprocessable_entity)
+        return DomainError.new(code: "transfer.self_transfer", message: "Self-transfers are not allowed", http_status: :unprocessable_content)
       end
 
       if @source_account.user_id == @destination_account.user_id
-        return DomainError.new(code: "transfer.self_user_transfer", message: "Você não pode transferir para uma chave Pix do próprio usuário.", http_status: :unprocessable_entity)
+        return DomainError.new(code: "transfer.self_user_transfer", message: "Você não pode transferir para uma chave Pix do próprio usuário.", http_status: :unprocessable_content)
       end
 
       if @source_account.balance_cents < @amount_cents
-        return DomainError.new(code: "transfer.insufficient_funds", message: "Insufficient funds", http_status: :unprocessable_entity)
+        return DomainError.new(code: "transfer.insufficient_funds", message: "Insufficient funds", http_status: :unprocessable_content)
       end
 
       nil
@@ -190,13 +190,13 @@ module Pix
       latitude = @latitude_raw.presence
       longitude = @longitude_raw.presence
       return nil if latitude.nil? && longitude.nil?
-      return DomainError.new(code: "location.invalid", message: "Latitude and longitude must be provided together", http_status: :unprocessable_entity) if latitude.nil? || longitude.nil?
+      return DomainError.new(code: "location.invalid", message: "Latitude and longitude must be provided together", http_status: :unprocessable_content) if latitude.nil? || longitude.nil?
 
       @latitude = parse_coordinate(latitude)
       @longitude = parse_coordinate(longitude)
-      return DomainError.new(code: "location.invalid", message: "Latitude and longitude must be valid numbers", http_status: :unprocessable_entity) unless @latitude && @longitude
-      return DomainError.new(code: "location.invalid", message: "Latitude must be between -90 and 90", http_status: :unprocessable_entity) unless @latitude.between?(-90, 90)
-      return DomainError.new(code: "location.invalid", message: "Longitude must be between -180 and 180", http_status: :unprocessable_entity) unless @longitude.between?(-180, 180)
+      return DomainError.new(code: "location.invalid", message: "Latitude and longitude must be valid numbers", http_status: :unprocessable_content) unless @latitude && @longitude
+      return DomainError.new(code: "location.invalid", message: "Latitude must be between -90 and 90", http_status: :unprocessable_content) unless @latitude.between?(-90, 90)
+      return DomainError.new(code: "location.invalid", message: "Longitude must be between -180 and 180", http_status: :unprocessable_content) unless @longitude.between?(-180, 180)
 
       nil
     end

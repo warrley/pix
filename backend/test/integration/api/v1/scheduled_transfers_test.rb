@@ -45,7 +45,24 @@ class Api::V1::ScheduledTransfersTest < ActionDispatch::IntegrationTest
     post "/api/v1/accounts/#{@account.id}/scheduled_transfers", params: {
       scheduled_transfer: { pix_key: @user.email, amount: "10.00", scheduled_for: Date.tomorrow.to_s }
     }, as: :json
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "transfer.self_transfer", response.parsed_body["code"]
+  end
+
+  test "rejects scheduling when source account is blocked or destination is fraud-blocked" do
+    @account.apply_block(category: "judicial", reason: "Bloqueio cautelar")
+    post "/api/v1/accounts/#{@account.id}/scheduled_transfers", params: {
+      scheduled_transfer: { pix_key: "bob@example.com", amount: "10.00", scheduled_for: Date.tomorrow.to_s }
+    }, as: :json
+    assert_response :unprocessable_content
+    assert_equal "account.blocked", response.parsed_body["code"]
+
+    @account.release_block
+    @destination.apply_block(category: "fraud", reason: "Suspeita de fraude")
+    post "/api/v1/accounts/#{@account.id}/scheduled_transfers", params: {
+      scheduled_transfer: { pix_key: "bob@example.com", amount: "10.00", scheduled_for: Date.tomorrow.to_s }
+    }, as: :json
+    assert_response :unprocessable_content
+    assert_equal "account.fraud_blocked", response.parsed_body["code"]
   end
 end

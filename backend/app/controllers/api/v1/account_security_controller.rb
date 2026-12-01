@@ -14,14 +14,14 @@ module Api
         unless Account::BLOCK_CATEGORIES.include?(category)
           return render_error(
             "Category must be one of: #{Account::BLOCK_CATEGORIES.join(', ')}",
-            status: :unprocessable_entity,
+            status: :unprocessable_content,
             code: "account.invalid_block_category"
           )
         end
 
         reason = params[:reason].to_s.strip
         if reason.blank?
-          return render_error("Reason is required", status: :unprocessable_entity)
+          return render_error("Reason is required", status: :unprocessable_content)
         end
 
         if @account.apply_block(category: category, reason: reason)

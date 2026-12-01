@@ -77,7 +77,7 @@ class Api::V1::TransfersTest < ActionDispatch::IntegrationTest
         }
       }, as: :json
 
-      assert_response :unprocessable_entity
+      assert_response :unprocessable_content
       assert_equal "location.invalid", response.parsed_body["code"]
     end
   end
@@ -91,7 +91,7 @@ class Api::V1::TransfersTest < ActionDispatch::IntegrationTest
       }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     body = response.parsed_body
     assert_nil body["data"]
     assert_equal "transfer.insufficient_funds", body["code"]
@@ -181,7 +181,7 @@ class Api::V1::TransfersTest < ActionDispatch::IntegrationTest
       transfer: { source_account_id: @source_account.id, pix_key: "receiver_api@example.com", amount: 50.25 }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "amount.invalid", response.parsed_body["code"]
   end
 
@@ -190,7 +190,7 @@ class Api::V1::TransfersTest < ActionDispatch::IntegrationTest
       transfer: { source_account_id: @source_account.id, pix_key: "receiver_api@example.com", amount: "10000000.00" }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "amount.limit_exceeded", response.parsed_body["code"]
   end
 

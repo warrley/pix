@@ -163,4 +163,28 @@ class TransactionHistoryViewModelTest {
         assertEquals(true, succeeded)
         assertEquals(true, 1L in vm.uiState.value.reportedTransactionIds)
     }
+
+    @Test
+    fun load_hydratesExistingFraudReportsByTransactionId() {
+        val transferRepo = FakeTransferRepository(sampleEntries)
+        val existingReport = FraudReportResponse(
+            id = 55L,
+            reportedAccountId = 22L,
+            transactionId = 1L,
+            category = "scam",
+            description = "Golpe anterior",
+            status = "under_review"
+        )
+        val fraudRepo = object : FraudReportRepository {
+            override suspend fun listReports() = Result.success(listOf(existingReport))
+            override suspend fun reportByPixKey(pixKey: String, category: String, description: String) =
+                Result.failure<FraudReportResponse>(UnsupportedOperationException())
+            override suspend fun reportByTransaction(transactionId: Long, category: String, description: String) =
+                Result.failure<FraudReportResponse>(UnsupportedOperationException())
+        }
+        val vm = TransactionHistoryViewModel(1L, transferRepo, fraudRepo)
+
+        assertEquals(existingReport, vm.uiState.value.reportsByTransactionId[1L])
+        assertEquals(true, 1L in vm.uiState.value.reportedTransactionIds)
+    }
 }

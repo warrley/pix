@@ -32,7 +32,7 @@ class ProcessScheduledTransfersJobTest < ActiveJob::TestCase
 
   test "retries a transient service failure without recording a failed transaction" do
     transfer = @source.scheduled_transfers.create!(destination_account: @destination, pix_key_used: @destination.user.email, amount_cents: 500, scheduled_for: Date.tomorrow)
-    error = Pix::DomainError.new(code: "transfer.failed", message: "Temporary failure", http_status: :unprocessable_entity)
+    error = Pix::DomainError.new(code: "transfer.failed", message: "Temporary failure", http_status: :unprocessable_content)
     transient_result = Pix::TransferService::Result.new(success?: false, transaction: nil, error: error)
 
     travel_to transfer.scheduled_for.in_time_zone.beginning_of_day do

@@ -61,11 +61,11 @@ module Pix
     end
 
     def daily_limit_error
-      DomainError.new(code: "transfer.daily_limit_exceeded", message: "Daily limit exceeded", http_status: :unprocessable_entity)
+      DomainError.new(code: "transfer.daily_limit_exceeded", message: "Daily limit exceeded", http_status: :unprocessable_content)
     end
 
     def nightly_limit_error
-      DomainError.new(code: "transfer.nightly_limit_exceeded", message: "Nightly transfer limit exceeded", http_status: :unprocessable_entity)
+      DomainError.new(code: "transfer.nightly_limit_exceeded", message: "Nightly transfer limit exceeded", http_status: :unprocessable_content)
     end
   end
 end

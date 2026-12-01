@@ -94,7 +94,7 @@ class ApplicationController < ActionController::API
       detail = error.message
       errors = error.details
     else
-      status ||= :unprocessable_entity
+      status ||= :unprocessable_content
       code ||= "request.validation_failed"
       detail = error.is_a?(Hash) ? "One or more fields are invalid" : error.to_s
       errors = error.is_a?(Hash) ? error : nil

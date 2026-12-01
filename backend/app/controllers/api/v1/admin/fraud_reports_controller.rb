@@ -34,12 +34,12 @@ module Api
         def resolve
           target_status = params[:status].to_s
           unless %w[resolved dismissed under_review].include?(target_status)
-            return render_error("Status must be resolved, dismissed, or under_review", status: :unprocessable_entity)
+            return render_error("Status must be resolved, dismissed, or under_review", status: :unprocessable_content)
           end
 
           note = params[:resolution_note].to_s.strip
           if %w[resolved dismissed].include?(target_status) && note.blank?
-            return render_error("Resolution note is required", status: :unprocessable_entity)
+            return render_error("Resolution note is required", status: :unprocessable_content)
           end
 
           ActiveRecord::Base.transaction do

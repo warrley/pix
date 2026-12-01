@@ -110,7 +110,7 @@ class Api::V1::FraudReportsTest < ActionDispatch::IntegrationTest
       headers: @headers,
       as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "fraud_report.invalid", response.parsed_body["code"]
   end
 end

@@ -73,7 +73,7 @@ class Api::V1::ObservabilityMetricsTest < ActionDispatch::IntegrationTest
         }
       },
       as: :json
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     # 4. Run notification job for the completed transfer
     TransactionNotificationJob.perform_now(tx_id, "completed")

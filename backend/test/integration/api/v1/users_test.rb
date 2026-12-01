@@ -44,7 +44,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_nil response.parsed_body["data"]
     assert response.parsed_body["errors"].is_a?(Hash)
     assert response.parsed_body["errors"].key?("name")
@@ -55,7 +55,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       user: { name: "No Password", email: "no-password@example.com", doc_id: "52998224725" }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert response.parsed_body["errors"].is_a?(Hash)
     assert response.parsed_body["errors"].key?("password")
   end
@@ -107,7 +107,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_nil response.parsed_body["data"]
     assert response.parsed_body["errors"].is_a?(Hash)
   end
@@ -128,7 +128,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
 
     delete api_v1_user_path(user), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_nil response.parsed_body["data"]
     assert response.parsed_body["errors"].key?("base")
   end
@@ -173,7 +173,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       headers: { "Authorization" => "Bearer #{token}" },
       as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "password.invalid_current", response.parsed_body["code"]
     assert_not_nil ApiAccessToken.authenticate(token)
   end
@@ -192,7 +192,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       headers: { "Authorization" => "Bearer #{token}" },
       as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "password.confirmation_mismatch", response.parsed_body["code"]
 
     patch password_api_v1_user_path(user),
@@ -204,7 +204,7 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
       headers: { "Authorization" => "Bearer #{token}" },
       as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "password.unchanged", response.parsed_body["code"]
   end
 

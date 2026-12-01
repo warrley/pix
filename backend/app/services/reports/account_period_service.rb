@@ -170,7 +170,7 @@ module Reports
             year: year
           }
         rescue ArgumentError => e
-          @period_error = Pix::DomainError.new(code: "period.invalid", message: "Invalid date", http_status: :unprocessable_entity)
+          @period_error = Pix::DomainError.new(code: "period.invalid", message: "Invalid date", http_status: :unprocessable_content)
           nil
         end
       elsif has_date_range

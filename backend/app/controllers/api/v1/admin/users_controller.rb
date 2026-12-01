@@ -49,10 +49,10 @@ module Api
           new_role = params[:role].to_s.presence
           if new_role.present?
             if @user.id == current_user.id && new_role != current_user.role
-              return render_error("Cannot change your own administrative role", status: :unprocessable_entity)
+              return render_error("Cannot change your own administrative role", status: :unprocessable_content)
             end
             unless %w[customer operator].include?(new_role)
-              return render_error("Invalid role", status: :unprocessable_entity)
+              return render_error("Invalid role", status: :unprocessable_content)
             end
 
             @user.role = new_role
@@ -72,7 +72,7 @@ module Api
               role: @user.role
             })
           else
-            render_error(@user.errors.full_messages.to_sentence, status: :unprocessable_entity)
+            render_error(@user.errors.full_messages.to_sentence, status: :unprocessable_content)
           end
         end
 

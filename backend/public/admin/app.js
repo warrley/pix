@@ -2,7 +2,35 @@ const API = "/api/v1";
 const initialTheme = localStorage.getItem("pix_admin_theme") === "light" ? "light" : "dark";
 document.documentElement.dataset.theme = initialTheme;
 let token = sessionStorage.getItem("pix_admin_token");
+let tokenExpiresAt = Number(sessionStorage.getItem("pix_admin_token_expires_at") || "0");
 let operator = JSON.parse(sessionStorage.getItem("pix_admin_user") || "null");
+let refreshTokenPromise = null;
+
+function storeSession(data) {
+  if (!data?.access_token) return;
+  token = data.access_token;
+  tokenExpiresAt = data.expires_at ? Date.parse(data.expires_at) : 0;
+  sessionStorage.setItem("pix_admin_token", token);
+  if (tokenExpiresAt) {
+    sessionStorage.setItem("pix_admin_token_expires_at", String(tokenExpiresAt));
+  }
+  if (data.user) {
+    operator = data.user;
+    sessionStorage.setItem("pix_admin_user", JSON.stringify(operator));
+  }
+}
+
+function showToast(message, tone = "info") {
+  const container = document.getElementById("toast-container");
+  if (!container || !message) return;
+  const toast = document.createElement("div");
+  toast.className = `toast ${tone}`;
+  toast.innerHTML = `<span>${escapeHtml(message)}</span><button type="button" class="toast-close" aria-label="Fechar">✕</button>`;
+  const dismiss = () => toast.remove();
+  toast.querySelector(".toast-close").addEventListener("click", dismiss);
+  container.append(toast);
+  window.setTimeout(dismiss, tone === "error" ? 6000 : 4000);
+}
 
 const money = (cents) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((cents || 0) / 100);
 const formatNumber = (value, maximumFractionDigits = 2) => new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(value ?? 0);
@@ -76,6 +104,7 @@ const blockCategoryLabel = (category) => BLOCK_CATEGORY_LABELS[category] || cate
 const fraudCategoryLabel = (category) => FRAUD_REPORT_CATEGORY_LABELS[category] || category || "Outro";
 const statusLabel = (status) => STATUS_LABELS[status] || status;
 let loadedFraudReports = new Map();
+let loadedRefundRequests = new Map();
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
   "&": "&amp;",
   "<": "&lt;",
@@ -84,7 +113,34 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
   "'": "&#039;"
 })[character]);
 
+async function ensureFreshToken() {
+  if (!token || !tokenExpiresAt) return;
+  const remainingMs = tokenExpiresAt - Date.now();
+  if (remainingMs > 180_000 || remainingMs <= 0) return;
+
+  if (!refreshTokenPromise) {
+    refreshTokenPromise = fetch(API + "/auth/refresh", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/json"
+      }
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const body = await res.json();
+        if (body?.data?.access_token) storeSession(body.data);
+      })
+      .catch(() => {})
+      .finally(() => {
+        refreshTokenPromise = null;
+      });
+  }
+  await refreshTokenPromise;
+}
+
 async function api(path, options = {}) {
+  if (!path.startsWith("/auth/")) await ensureFreshToken();
   let response;
   try {
     response = await fetch(API + path, {
@@ -119,6 +175,7 @@ function currentMonth() {
 }
 
 async function downloadFile(path, filename, contentType) {
+  await ensureFreshToken();
   let response;
   try {
     response = await fetch(API + path, {
@@ -188,10 +245,7 @@ document.getElementById("login-form").addEventListener("submit", async (event) =
     if (!body.data.scopes.includes("users:admin") || !body.data.scopes.includes("accounts:admin")) {
       throw new Error("Esta conta não possui acesso administrativo");
     }
-    token = body.data.access_token;
-    operator = body.data.user;
-    sessionStorage.setItem("pix_admin_token", token);
-    sessionStorage.setItem("pix_admin_user", JSON.stringify(operator));
+    storeSession(body.data);
     showDashboard();
   } catch (err) {
     error.textContent = err.message;
@@ -424,7 +478,7 @@ async function loadOverview() {
     ).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -530,7 +584,7 @@ async function loadAdminReports() {
     ).join("") || `<tr><td colspan="5">Nenhuma movimentação encontrada neste período.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -549,7 +603,7 @@ async function exportAdminReport(format) {
       contentType
     );
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -558,12 +612,13 @@ async function loadRefunds(status = "pending") {
   try {
     const query = status ? `&status=${encodeURIComponent(status)}` : "";
     const data = await api(`/admin/refund_requests?per_page=50${query}`);
+    loadedRefundRequests = new Map(data.items.map((req) => [ String(req.id), req ]));
     document.getElementById("refunds-rows").innerHTML = data.items.map((req) => {
       const tx = req.transaction;
       const actions = req.status === "pending"
         ? `<div class="btn-group">
-             <button class="btn-sm success" data-action="approve-refund" data-id="${escapeHtml(req.id)}">Aprovar & Estornar</button>
-             <button class="btn-sm danger" data-action="reject-refund" data-id="${escapeHtml(req.id)}">Rejeitar</button>
+             <button class="btn-sm success" data-action="open-refund-approve" data-id="${escapeHtml(req.id)}">Aprovar</button>
+             <button class="btn-sm danger" data-action="open-refund-reject" data-id="${escapeHtml(req.id)}">Rejeitar</button>
            </div>`
         : `<small>${escapeHtml(req.decision_note || (req.reviewed_by ? `Por ${req.reviewed_by.name}` : "-"))}</small>`;
       return `<tr>
@@ -578,8 +633,48 @@ async function loadRefunds(status = "pending") {
     }).join("") || `<tr><td colspan="7">Nenhuma solicitação de estorno encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
+}
+
+function openRefundDecisionModal(refundId, initialDecision = "approve") {
+  const req = loadedRefundRequests.get(String(refundId));
+  if (!req) return;
+  const tx = req.transaction;
+  const modal = document.getElementById("admin-modal");
+  const isApprove = initialDecision === "approve";
+  document.getElementById("admin-modal-title").textContent = `Analisar estorno #${req.id}`;
+  document.getElementById("admin-modal-body").innerHTML = `
+    <section class="modal-section">
+      <h3>Dados da solicitação</h3>
+      <dl class="detail-grid">
+        ${detailField("Solicitante", `${req.requested_by.name} (${req.requested_by.email})`)}
+        ${detailField("Valor do estorno", money(tx.amount_cents))}
+        ${detailField("Origem", `${tx.source_owner} (Conta ${tx.source_account})`)}
+        ${detailField("Destino", `${tx.destination_owner} (Conta ${tx.destination_account})`)}
+        ${detailField("Saldo disponível no destino", money(tx.destination_balance_cents))}
+        ${detailField("Motivo informado", `${req.category}: ${req.reason}`)}
+      </dl>
+    </section>
+    <form id="refund-decision-form" class="modal-section" data-refund-id="${escapeHtml(req.id)}">
+      <h3>Decisão do operador</h3>
+      <label>Ação
+        <select id="refund-decision-action">
+          <option value="approve" ${isApprove ? "selected" : ""}>Aprovar e estornar valor ao remetente</option>
+          <option value="reject" ${!isApprove ? "selected" : ""}>Rejeitar solicitação de estorno</option>
+        </select>
+      </label>
+      <label>Parecer / observação
+        <textarea id="refund-decision-note" maxlength="255" placeholder="${isApprove ? "Observação da aprovação (opcional)..." : "Informe o motivo da rejeição (obrigatório)..."}"></textarea>
+      </label>
+      <p id="refund-decision-feedback" class="modal-feedback" role="alert"></p>
+      <div class="btn-group">
+        <button type="submit" id="refund-decision-submit" class="btn-sm ${isApprove ? "success" : "danger"}" style="height:40px;padding:0 16px">${isApprove ? "Confirmar aprovação & estorno" : "Confirmar rejeição"}</button>
+        <button type="button" class="btn-sm" data-close-modal style="height:40px;padding:0 16px">Cancelar</button>
+      </div>
+    </form>
+  `;
+  modal.showModal();
 }
 
 document.getElementById("report-status-filter").addEventListener("change", (event) => loadReports(event.target.value));
@@ -605,7 +700,7 @@ async function loadReports(status = "pending") {
     }).join("") || `<tr><td colspan="7">Nenhuma denúncia encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -701,7 +796,7 @@ async function loadUsers(search = "") {
     ).join("") || `<tr><td colspan="7">Nenhum usuário encontrado.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -738,7 +833,7 @@ async function loadPixKeys() {
     }).join("") || `<tr><td colspan="6">Nenhuma chave PIX encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -762,7 +857,7 @@ async function loadTransactions(status = "") {
     }).join("") || `<tr><td colspan="7">Nenhuma movimentação encontrada.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -877,7 +972,7 @@ async function openTransactionModal(transactionId) {
     `;
     modal.showModal();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -896,7 +991,7 @@ async function loadAuditLogs() {
     ).join("") || `<tr><td colspan="6">Nenhum registro de auditoria.</td></tr>`;
     markUpdated();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
@@ -964,11 +1059,20 @@ async function openUserModal(userId) {
                 : (acc.status !== "closed"
                   ? `<button type="button" class="btn-sm danger" data-action="toggle-block-form" data-id="${escapeHtml(acc.id)}">Bloquear conta</button>`
                   : "")}
-              <button type="button" class="btn-sm" data-action="limit-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}" data-limit="${escapeHtml(acc.daily_limit)}">Alterar Limite</button>
+              <button type="button" class="btn-sm" data-action="toggle-limit-form" data-id="${escapeHtml(acc.id)}">Alterar Limite</button>
               ${acc.status === "closed"
                 ? `<button type="button" class="btn-sm success" data-action="reopen-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Reativar Conta</button>`
                 : `<button type="button" class="btn-sm warn" data-action="close-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desativar Conta</button>`}
             </div>
+            <form class="inline-action-panel hidden account-limit-form" id="limit-form-${escapeHtml(acc.id)}" data-account-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">
+              <label>Novo limite diário Pix (R$)
+                <input type="number" name="daily_limit" step="0.01" min="0.01" value="${escapeHtml(acc.daily_limit)}" required>
+              </label>
+              <div class="btn-group">
+                <button type="submit" class="btn-sm success" style="height:36px;padding:0 14px">Salvar limite</button>
+                <button type="button" class="btn-sm" data-action="toggle-limit-form" data-id="${escapeHtml(acc.id)}" style="height:36px;padding:0 14px">Cancelar</button>
+              </div>
+            </form>
             ${!isBlocked && acc.status !== "closed" ? `
               <form class="inline-action-panel hidden account-block-form" id="block-form-${escapeHtml(acc.id)}" data-account-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">
                 <label>Motivo / categoria do bloqueio
@@ -997,11 +1101,27 @@ async function openUserModal(userId) {
     `;
     modal.showModal();
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 }
 
 document.addEventListener("change", (event) => {
+  if (event.target.id === "refund-decision-action") {
+    const isApprove = event.target.value === "approve";
+    const note = document.getElementById("refund-decision-note");
+    const submitBtn = document.getElementById("refund-decision-submit");
+    if (note) {
+      note.placeholder = isApprove
+        ? "Observação da aprovação (opcional)..."
+        : "Informe o motivo da rejeição (obrigatório)...";
+    }
+    if (submitBtn) {
+      submitBtn.className = `btn-sm ${isApprove ? "success" : "danger"}`;
+      submitBtn.textContent = isApprove ? "Confirmar aprovação & estorno" : "Confirmar rejeição";
+    }
+    return;
+  }
+
   const select = event.target.closest(".block-category-select");
   if (!select) return;
   const effect = BLOCK_CATEGORY_EFFECTS[select.value] || BLOCK_CATEGORY_EFFECTS.other;
@@ -1025,11 +1145,31 @@ document.addEventListener("submit", async (event) => {
           role: document.getElementById("edit-user-role").value
         })
       });
-      alert("Usuário atualizado com sucesso!");
+      showToast("Usuário atualizado com sucesso!", "success");
       openUserModal(userId);
       loadUsers(document.getElementById("user-search").value);
     } catch (error) {
-      alert(error.message);
+      showToast(error.message, "error");
+    }
+    return;
+  }
+
+  if (event.target.classList.contains("account-limit-form")) {
+    event.preventDefault();
+    const form = event.target;
+    const accountId = form.dataset.accountId;
+    const userId = form.dataset.userId;
+    const daily_limit = form.querySelector('[name="daily_limit"]').value;
+    if (!daily_limit) return;
+    try {
+      await api(`/admin/accounts/${accountId}/limit`, {
+        method: "PATCH",
+        body: JSON.stringify({ daily_limit })
+      });
+      showToast("Limite diário atualizado com sucesso!", "success");
+      openUserModal(userId);
+    } catch (error) {
+      showToast(error.message, "error");
     }
     return;
   }
@@ -1047,10 +1187,42 @@ document.addEventListener("submit", async (event) => {
         method: "PUT",
         body: JSON.stringify({ category, reason })
       });
+      showToast("Bloqueio aplicado na conta.", "success");
       openUserModal(userId);
       loadOverview();
     } catch (error) {
-      alert(error.message);
+      showToast(error.message, "error");
+    }
+    return;
+  }
+
+  if (event.target.id === "refund-decision-form") {
+    event.preventDefault();
+    const refundId = event.target.dataset.refundId;
+    const action = document.getElementById("refund-decision-action").value;
+    const note = document.getElementById("refund-decision-note").value.trim();
+    const feedback = document.getElementById("refund-decision-feedback");
+    feedback.textContent = "";
+    feedback.className = "modal-feedback";
+
+    if (action === "reject" && !note) {
+      feedback.textContent = "Informe o motivo da rejeição do estorno.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    try {
+      await api(`/admin/refund_requests/${refundId}/${action}`, {
+        method: "POST",
+        body: JSON.stringify({ decision_note: note })
+      });
+      document.getElementById("admin-modal").close();
+      showToast(action === "approve" ? "Estorno aprovado e processado!" : "Solicitação de estorno rejeitada.", "success");
+      loadRefunds(document.getElementById("refund-status-filter").value);
+      loadOverview();
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.classList.add("error");
     }
     return;
   }
@@ -1074,6 +1246,7 @@ document.addEventListener("submit", async (event) => {
         })
       });
       document.getElementById("admin-modal").close();
+      showToast("Denúncia atualizada com sucesso!", "success");
       loadReports(document.getElementById("report-status-filter").value);
       loadOverview();
     } catch (error) {
@@ -1112,12 +1285,10 @@ document.addEventListener("submit", async (event) => {
           new_password_confirmation: confirmPassword
         })
       });
-      if (res?.access_token) {
-        token = res.access_token;
-        sessionStorage.setItem("pix_admin_token", token);
-      }
+      if (res?.access_token) storeSession(res);
       feedback.textContent = "Senha alterada com sucesso! Outras sessões foram encerradas.";
       feedback.classList.add("success");
+      showToast("Senha atualizada com sucesso!", "success");
       event.target.reset();
     } catch (error) {
       feedback.textContent = error.message;
@@ -1138,10 +1309,10 @@ document.addEventListener("click", async (event) => {
     if (!confirm("Revogar todas as sessões ativas deste usuário?")) return;
     try {
       const res = await api(`/admin/users/${userId}/revoke_sessions`, { method: "POST" });
-      alert(`${res.revoked_count} sessão(ões) revogada(s).`);
+      showToast(`${res.revoked_count} sessão(ões) revogada(s).`, "success");
       openUserModal(userId);
       loadUsers(document.getElementById("user-search").value);
-    } catch (error) { alert(error.message); }
+    } catch (error) { showToast(error.message, "error"); }
     return;
   }
 
@@ -1153,18 +1324,10 @@ document.addEventListener("click", async (event) => {
   try {
     if (action === "transaction-details") {
       await openTransactionModal(id);
-    } else if (action === "approve-refund") {
-      if (!confirm("Aprovar estorno e transferir o valor de volta ao remetente?")) return;
-      const note = prompt("Observação da aprovação (opcional):") || "";
-      await api(`/admin/refund_requests/${id}/approve`, { method: "POST", body: JSON.stringify({ decision_note: note }) });
-      loadRefunds(document.getElementById("refund-status-filter").value);
-      loadOverview();
-    } else if (action === "reject-refund") {
-      const note = prompt("Informe o motivo da rejeição do estorno:");
-      if (!note) return;
-      await api(`/admin/refund_requests/${id}/reject`, { method: "POST", body: JSON.stringify({ decision_note: note }) });
-      loadRefunds(document.getElementById("refund-status-filter").value);
-      loadOverview();
+    } else if (action === "open-refund-approve") {
+      openRefundDecisionModal(id, "approve");
+    } else if (action === "open-refund-reject") {
+      openRefundDecisionModal(id, "reject");
     } else if (action === "open-resolve-report") {
       openResolveReportModal(id);
     } else if (action === "manage-user") {
@@ -1173,38 +1336,46 @@ document.addEventListener("click", async (event) => {
       await downloadAccountStatement(id, document.getElementById(`statement-month-${id}`).value);
     } else if (action === "toggle-block-form") {
       const form = document.getElementById(`block-form-${id}`);
+      const limitForm = document.getElementById(`limit-form-${id}`);
+      if (limitForm) limitForm.classList.add("hidden");
+      if (form) form.classList.toggle("hidden");
+    } else if (action === "toggle-limit-form") {
+      const form = document.getElementById(`limit-form-${id}`);
+      const blockForm = document.getElementById(`block-form-${id}`);
+      if (blockForm) blockForm.classList.add("hidden");
       if (form) form.classList.toggle("hidden");
     } else if (action === "unblock-account") {
       if (!confirm("Remover o bloqueio ativo desta conta?")) return;
       await api(`/admin/accounts/${id}/block`, { method: "DELETE" });
+      showToast("Conta desbloqueada com sucesso!", "success");
       openUserModal(actionTarget.dataset.userId);
       loadOverview();
-    } else if (action === "limit-account") {
-      const daily_limit = prompt("Novo limite diário (R$):", actionTarget.dataset.limit || "5000.00");
-      if (!daily_limit) return;
-      await api(`/admin/accounts/${id}/limit`, { method: "PATCH", body: JSON.stringify({ daily_limit }) });
-      openUserModal(actionTarget.dataset.userId);
     } else if (action === "close-account") {
       if (!confirm("Desativar/encerrar esta conta? (Apenas contas com saldo R$ 0,00 podem ser encerradas)")) return;
       await api(`/admin/accounts/${id}/close`, { method: "PATCH" });
+      showToast("Conta encerrada.", "success");
       openUserModal(actionTarget.dataset.userId);
     } else if (action === "reopen-account") {
       if (!confirm("Reativar esta conta?")) return;
       await api(`/admin/accounts/${id}/reopen`, { method: "PATCH" });
+      showToast("Conta reativada!", "success");
       openUserModal(actionTarget.dataset.userId);
     } else if (action === "unblock-key") {
       await api(`/admin/pix_keys/${id}/unblock`, { method: "PATCH" });
+      showToast("Chave Pix desbloqueada!", "success");
       loadPixKeys();
     } else if (action === "suspend-key") {
       await api(`/admin/pix_keys/${id}/suspend`, { method: "PATCH" });
+      showToast("Chave Pix suspensa.", "success");
       loadPixKeys();
     } else if (action === "cancel-key") {
       if (!confirm("Cancelar esta chave PIX permanentemente?")) return;
       await api(`/admin/pix_keys/${id}`, { method: "DELETE" });
+      showToast("Chave Pix cancelada.", "success");
       loadPixKeys();
     }
   } catch (error) {
-    alert(error.message);
+    showToast(error.message, "error");
   }
 });
 

@@ -50,13 +50,13 @@ class Api::V1::AccountSecurityTest < ActionDispatch::IntegrationTest
     put block_api_v1_account_path(@account),
       params: { category: "unknown", reason: "Test" },
       as: :json
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "account.invalid_block_category", response.parsed_body["code"]
 
     put block_api_v1_account_path(@account),
       params: { category: "fraud" },
       as: :json
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "Reason is required", response.parsed_body["error"]
 
     @account.update!(status: "closed")

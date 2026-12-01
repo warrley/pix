@@ -52,7 +52,7 @@ class Api::V1::TransfersRefundTest < ActionDispatch::IntegrationTest
     post "/api/v1/transfers/#{@transaction.id}/refund",
       params: { reason: "Second request" },
       as: :json
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "refund.invalid_request", response.parsed_body["code"]
   end
 
@@ -61,7 +61,7 @@ class Api::V1::TransfersRefundTest < ActionDispatch::IntegrationTest
       params: { reason: "" },
       as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
 
     json_response = response.parsed_body
     assert_equal "refund.missing_reason", json_response["code"]
@@ -112,7 +112,7 @@ class Api::V1::TransfersRefundTest < ActionDispatch::IntegrationTest
     authenticate_requests_as(@operator)
     post "/api/v1/admin/refund_requests/#{request_id}/approve", as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_equal "refund.insufficient_funds", response.parsed_body["code"]
     assert_equal "pending", RefundRequest.find(request_id).status
   end

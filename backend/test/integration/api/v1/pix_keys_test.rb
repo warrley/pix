@@ -24,7 +24,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
       pix_key: { key_type: "cpf", key_value: "00000000000" }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -33,7 +33,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
       pix_key: { key_type: "email", key_value: @existing_key.key_value }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -53,7 +53,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
       pix_key: { key_type: "email", key_value: "test_inactive@example.com" }
     }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -114,7 +114,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
   test "PATCH /api/v1/pix_keys/:id/unblock returns 422 if key is active" do
     patch unblock_api_v1_pix_key_path(id: @existing_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
     assert_nil response.parsed_body["data"]
   end
@@ -124,7 +124,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: @existing_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
     assert_nil response.parsed_body["data"]
   end
@@ -140,7 +140,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: suspended_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -155,7 +155,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: suspended_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -170,7 +170,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: suspended_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -183,7 +183,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: suspended_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -201,7 +201,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch unblock_api_v1_pix_key_path(id: suspended_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -231,7 +231,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch suspend_api_v1_pix_key_path(id: @existing_key.id), as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -254,7 +254,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch reassociate_api_v1_pix_key_path(id: active_key.id), params: { account_id: other_account.id }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -267,7 +267,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch reassociate_api_v1_pix_key_path(id: active_key.id), params: { account_id: target_account.id }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -277,7 +277,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch reassociate_api_v1_pix_key_path(id: active_key.id), params: { account_id: target_account.id }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
@@ -287,7 +287,7 @@ class Api::V1::PixKeysTest < ActionDispatch::IntegrationTest
 
     patch reassociate_api_v1_pix_key_path(id: suspended_key.id), params: { account_id: target_account.id }, as: :json
 
-    assert_response :unprocessable_entity
+    assert_response :unprocessable_content
     assert_not_nil response.parsed_body["error"]
   end
 
