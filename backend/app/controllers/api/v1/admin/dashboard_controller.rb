@@ -113,6 +113,22 @@ module Api
           })
         end
 
+        def transaction_details
+          transaction = Transaction.includes(
+            :transaction_events,
+            source_account: :user,
+            destination_account: :user
+          ).find(params[:id])
+          refund_requests = RefundRequest.includes(:requested_by, :reviewed_by)
+            .where(transaction_id: transaction.id)
+            .order(created_at: :desc)
+          fraud_reports = FraudReport.includes(:reporter, :reviewed_by)
+            .where(transaction_id: transaction.id)
+            .order(created_at: :desc)
+
+          render_success(transaction_detail_data(transaction, refund_requests, fraud_reports))
+        end
+
         def audit_logs
           page, per_page = pagination_params
           logs = AdminAuditLog.includes(:operator).order(created_at: :desc)
@@ -168,7 +184,7 @@ module Api
         end
 
         def user_admin_data(user)
-          active_token = user.api_access_tokens.active.order(last_used_at: :desc).first
+          tokens = user.api_access_tokens.to_a
           active_account = user.accounts.active.exists?
           {
             id: user.id,
@@ -177,10 +193,10 @@ module Api
             phone: user.phone,
             role: user.role,
             status: active_account ? "active" : "inactive",
-            online: active_token.present?,
+            online: tokens.any? { |token| token.revoked_at.nil? && token.expires_at > Time.current },
             accounts_count: user.accounts.count,
             balance_cents: user.accounts.sum(:balance_cents),
-            last_active_at: active_token&.last_used_at&.iso8601,
+            last_active_at: tokens.map(&:last_used_at).compact.max&.iso8601,
             created_at: user.created_at.iso8601
           }
         end
@@ -220,6 +236,71 @@ module Api
             source: account_summary(transaction.source_account),
             destination: account_summary(transaction.destination_account),
             created_at: transaction.created_at.iso8601
+          }
+        end
+
+        def transaction_detail_data(transaction, refund_requests, fraud_reports)
+          transaction_admin_data(transaction).merge(
+            pix_key_used: transaction.pix_key_used,
+            failure_reason: transaction.failure_reason,
+            updated_at: transaction.updated_at.iso8601,
+            cancelled_at: transaction.cancelled_at&.iso8601,
+            refunded_at: transaction.refunded_at&.iso8601,
+            latitude: transaction.latitude&.to_s("F"),
+            longitude: transaction.longitude&.to_s("F"),
+            source: account_detail(transaction.source_account),
+            destination: account_detail(transaction.destination_account),
+            events: transaction.transaction_events.sort_by(&:created_at).map do |event|
+              {
+                previous_status: event.previous_status,
+                current_status: event.current_status,
+                reason: event.reason,
+                amount_cents: event.amount_cents,
+                latitude: event.latitude&.to_s("F"),
+                longitude: event.longitude&.to_s("F"),
+                created_at: event.created_at.iso8601
+              }
+            end,
+            refund_requests: refund_requests.map do |request|
+              {
+                id: request.id,
+                status: request.status,
+                category: request.category,
+                reason: request.reason,
+                decision_note: request.decision_note,
+                requested_by: request.requested_by.name,
+                reviewed_by: request.reviewed_by&.name,
+                created_at: request.created_at.iso8601,
+                reviewed_at: request.reviewed_at&.iso8601
+              }
+            end,
+            fraud_reports: fraud_reports.map do |report|
+              {
+                id: report.id,
+                status: report.status,
+                category: report.category,
+                description: report.description,
+                resolution_note: report.resolution_note,
+                reporter: report.reporter.name,
+                reviewed_by: report.reviewed_by&.name,
+                created_at: report.created_at.iso8601,
+                reviewed_at: report.reviewed_at&.iso8601
+              }
+            end
+          )
+        end
+
+        def account_detail(account)
+          {
+            id: account.id,
+            account_number: account.account_number,
+            agency_number: account.agency_number,
+            status: account.status,
+            balance_cents: account.balance_cents,
+            fraud_blocked: account.fraud_blocked,
+            fraud_block_reason: account.fraud_block_reason,
+            owner_name: account.user.name,
+            owner_email: account.user.email
           }
         end
 
