@@ -36,7 +36,46 @@ const TRANSACTION_STATUS_GROUP_LABELS = {
   cancelled: "Canceladas",
   refunded: "Estornadas"
 };
+const BLOCK_CATEGORY_LABELS = {
+  fraud: "Suspeita de fraude",
+  suspicious_activity: "Atividade suspeita / PLD",
+  judicial: "Ordem judicial",
+  administrative: "Medida administrativa / KYC",
+  other: "Outro motivo"
+};
+const BLOCK_CATEGORY_EFFECTS = {
+  fraud: {
+    precautionary: false,
+    text: "Bloqueio total antifraude: impede envios e recebimentos Pix nesta conta."
+  },
+  suspicious_activity: {
+    precautionary: false,
+    text: "Bloqueio total antifraude (PLD): impede envios e recebimentos Pix nesta conta."
+  },
+  judicial: {
+    precautionary: true,
+    text: "Bloqueio cautelar (BACEN): impede saídas Pix, mas mantém o recebimento de valores."
+  },
+  administrative: {
+    precautionary: true,
+    text: "Bloqueio administrativo: impede saídas Pix, mas mantém o recebimento de valores."
+  },
+  other: {
+    precautionary: true,
+    text: "Bloqueio cautelar: impede saídas Pix, mantendo recebimentos."
+  }
+};
+const FRAUD_REPORT_CATEGORY_LABELS = {
+  scam: "Golpe / Fraude",
+  phishing: "Phishing",
+  impersonation: "Falsa identidade",
+  suspicious_activity: "Atividade suspeita",
+  other: "Outro"
+};
+const blockCategoryLabel = (category) => BLOCK_CATEGORY_LABELS[category] || category || "Bloqueio";
+const fraudCategoryLabel = (category) => FRAUD_REPORT_CATEGORY_LABELS[category] || category || "Outro";
 const statusLabel = (status) => STATUS_LABELS[status] || status;
+let loadedFraudReports = new Map();
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({
   "&": "&amp;",
   "<": "&lt;",
@@ -141,7 +180,7 @@ document.getElementById("login-form").addEventListener("submit", async (event) =
       body: JSON.stringify({
         email: document.getElementById("email").value,
         password: document.getElementById("password").value,
-        scopes: [ "profile:read", "users:admin", "accounts:admin", "reports:read", "transfers:read" ]
+        scopes: [ "profile:read", "profile:write", "users:admin", "accounts:admin", "reports:read", "transfers:read" ]
       })
     });
     const body = await response.json();
@@ -200,6 +239,7 @@ document.querySelectorAll(".nav-item").forEach((button) => {
 });
 
 document.getElementById("refresh-btn").addEventListener("click", () => refreshCurrentView());
+document.getElementById("change-password-btn").addEventListener("click", openChangePasswordModal);
 document.getElementById("admin-report-apply").addEventListener("click", loadAdminReports);
 document.getElementById("admin-report-export-csv").addEventListener("click", () => exportAdminReport("csv"));
 document.getElementById("admin-report-export-pdf").addEventListener("click", () => exportAdminReport("pdf"));
@@ -547,21 +587,18 @@ async function loadReports(status = "pending") {
   try {
     const query = status ? `&status=${encodeURIComponent(status)}` : "";
     const data = await api(`/admin/fraud_reports?per_page=50${query}`);
+    loadedFraudReports = new Map(data.items.map((rep) => [ String(rep.id), rep ]));
     document.getElementById("reports-rows").innerHTML = data.items.map((rep) => {
       const acc = rep.reported_account;
       const actions = [ "pending", "under_review" ].includes(rep.status)
-        ? `<div class="btn-group">
-             ${acc.fraud_blocked ? "" : `<button class="btn-sm danger" data-action="resolve-report-block" data-id="${escapeHtml(rep.id)}">Bloquear Conta</button>`}
-             <button class="btn-sm success" data-action="resolve-report" data-id="${escapeHtml(rep.id)}">Resolver</button>
-             <button class="btn-sm" data-action="dismiss-report" data-id="${escapeHtml(rep.id)}">Arquivar</button>
-           </div>`
+        ? `<button class="btn-sm" data-action="open-resolve-report" data-id="${escapeHtml(rep.id)}">Analisar / Resolver</button>`
         : `<small>${escapeHtml(rep.resolution_note || "-")}</small>`;
       return `<tr>
         <td><strong>#${escapeHtml(rep.id)}</strong><br><small>${escapeHtml(dateTime(rep.created_at))}</small></td>
         <td><strong>${escapeHtml(rep.reporter.name)}</strong><br><small>${escapeHtml(rep.reporter.email)}</small></td>
         <td><strong>${escapeHtml(acc.owner_name)}</strong><br><small>Conta ${escapeHtml(acc.account_number)} · Saldo ${escapeHtml(money(acc.balance_cents))}</small></td>
-        <td class="cell-wrap"><strong>${escapeHtml(rep.category)}</strong>: ${escapeHtml(rep.description)}</td>
-        <td><strong>${escapeHtml(acc.total_reports_count)} reports</strong><br>${acc.fraud_blocked ? '<span class="badge failed">Bloqueada</span>' : '<span class="badge active">Ativa</span>'}</td>
+        <td class="cell-wrap"><strong>${escapeHtml(fraudCategoryLabel(rep.category))}</strong>: ${escapeHtml(rep.description)}</td>
+        <td><strong>${escapeHtml(acc.total_reports_count)} reports</strong><br>${acc.fraud_blocked ? '<span class="badge failed">Bloqueada (Fraude)</span>' : (acc.status === "blocked" ? '<span class="badge blocked">Bloqueada</span>' : '<span class="badge active">Ativa</span>')}</td>
         <td><span class="badge ${escapeHtml(rep.status)}">${escapeHtml(statusLabel(rep.status))}</span></td>
         <td>${actions}</td>
       </tr>`;
@@ -570,6 +607,76 @@ async function loadReports(status = "pending") {
   } catch (error) {
     alert(error.message);
   }
+}
+
+function openResolveReportModal(reportId) {
+  const rep = loadedFraudReports.get(String(reportId));
+  if (!rep) return;
+  const acc = rep.reported_account;
+  const modal = document.getElementById("admin-modal");
+  document.getElementById("admin-modal-title").textContent = `Analisar denúncia #${rep.id}`;
+  document.getElementById("admin-modal-body").innerHTML = `
+    <section class="modal-section">
+      <h3>Resumo da denúncia</h3>
+      <dl class="detail-grid">
+        ${detailField("Denunciante", `${rep.reporter.name} (${rep.reporter.email})`)}
+        ${detailField("Conta denunciada", `${acc.owner_name} · Conta ${acc.account_number}`)}
+        ${detailField("Categoria", fraudCategoryLabel(rep.category))}
+        ${detailField("Total de denúncias", `${acc.total_reports_count} report(s)`)}
+        ${detailField("Descrição", rep.description)}
+        ${detailField("Situação atual da conta", acc.fraud_blocked ? "Bloqueio antifraude ativo" : statusLabel(acc.status))}
+      </dl>
+    </section>
+    <form id="resolve-report-form" class="modal-section" data-report-id="${escapeHtml(rep.id)}">
+      <h3>Decisão do operador</h3>
+      <label>Novo status da denúncia
+        <select id="resolve-report-status">
+          <option value="resolved">Resolver denúncia</option>
+          <option value="under_review">Manter em análise</option>
+          <option value="dismissed">Arquivar (sem indícios)</option>
+        </select>
+      </label>
+      <label>Parecer / nota de resolução
+        <textarea id="resolve-report-note" maxlength="255" placeholder="Descreva a análise realizada e a justificativa da decisão..." required></textarea>
+      </label>
+      ${acc.fraud_blocked
+        ? `<p class="last-updated">Esta conta já possui bloqueio antifraude ativo.</p>`
+        : `<label class="checkbox-row"><input id="resolve-report-block" type="checkbox"> Aplicar bloqueio antifraude na conta denunciada</label>`}
+      <p id="resolve-report-feedback" class="modal-feedback" role="alert"></p>
+      <div class="btn-group">
+        <button type="submit" class="btn-sm success" style="height:40px;padding:0 16px">Confirmar decisão</button>
+        <button type="button" class="btn-sm" data-close-modal style="height:40px;padding:0 16px">Cancelar</button>
+      </div>
+    </form>
+  `;
+  modal.showModal();
+}
+
+function openChangePasswordModal() {
+  if (!operator?.id) return;
+  const modal = document.getElementById("admin-modal");
+  document.getElementById("admin-modal-title").textContent = "Alterar senha do operador";
+  document.getElementById("admin-modal-body").innerHTML = `
+    <form id="change-password-form" class="modal-section">
+      <h3>Segurança da conta (${escapeHtml(operator.email)})</h3>
+      <p class="last-updated">A nova senha deve ter entre 12 e 128 caracteres. Alterar a senha revoga sessões em outros dispositivos.</p>
+      <label>Senha atual
+        <input id="cp-current" type="password" autocomplete="current-password" required>
+      </label>
+      <label>Nova senha (mínimo 12 caracteres)
+        <input id="cp-new" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      </label>
+      <label>Confirmar nova senha
+        <input id="cp-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+      </label>
+      <p id="cp-feedback" class="modal-feedback" role="alert"></p>
+      <div class="btn-group">
+        <button type="submit" class="btn-sm success" style="height:40px;padding:0 16px">Atualizar senha</button>
+        <button type="button" class="btn-sm" data-close-modal style="height:40px;padding:0 16px">Cancelar</button>
+      </div>
+    </form>
+  `;
+  modal.showModal();
 }
 
 let userSearchTimer;
@@ -678,6 +785,9 @@ function detailField(label, value) {
 }
 
 function renderTransactionAccount(title, account) {
+  const blockSummary = account.fraud_blocked || account.status === "blocked"
+    ? `${blockCategoryLabel(account.block_category || (account.fraud_blocked ? "fraud" : null))}${account.block_reason || account.fraud_block_reason ? ` — ${account.block_reason || account.fraud_block_reason}` : ""}`
+    : "Não";
   return `
     <section class="modal-section">
       <h3>${escapeHtml(title)}</h3>
@@ -688,7 +798,7 @@ function renderTransactionAccount(title, account) {
         ${detailField("Conta", account.account_number)}
         ${detailField("Situação", statusLabel(account.status))}
         ${detailField("Saldo atual", money(account.balance_cents))}
-        ${detailField("Bloqueio antifraude", account.fraud_blocked ? account.fraud_block_reason || "Sim" : "Não")}
+        ${detailField("Bloqueio", blockSummary)}
       </dl>
     </section>`;
 }
@@ -817,7 +927,12 @@ async function openUserModal(userId) {
       </form>
       <div class="modal-section">
         <h3>Contas Vinculadas (${u.accounts.length})</h3>
-        ${u.accounts.map((acc) => `
+        ${u.accounts.map((acc) => {
+          const isBlocked = Boolean(acc.fraud_blocked || acc.status === "blocked");
+          const blockCat = acc.block_category || (acc.fraud_blocked ? "fraud" : (acc.status === "blocked" ? "administrative" : null));
+          const blockReasonText = acc.block_reason || acc.fraud_block_reason || "";
+          const isPrecautionary = isBlocked && !acc.fraud_blocked;
+          return `
           <div class="account-box">
             <div class="account-head">
               <div>
@@ -827,10 +942,16 @@ async function openUserModal(userId) {
               </div>
               <div class="btn-group">
                 <span class="badge ${escapeHtml(acc.status)}">${escapeHtml(statusLabel(acc.status))}</span>
-                ${acc.fraud_blocked ? '<span class="badge failed">Fraude</span>' : ""}
+                ${isBlocked ? `<span class="badge failed">${escapeHtml(blockCategoryLabel(blockCat))}</span>` : ""}
               </div>
             </div>
-            ${acc.fraud_blocked ? `<small style="color:var(--red)">Motivo do bloqueio: ${escapeHtml(acc.fraud_block_reason)}</small>` : ""}
+            ${isBlocked ? `
+              <div class="block-alert ${isPrecautionary ? "precautionary" : ""}">
+                <strong>${isPrecautionary ? "Bloqueio cautelar ativo" : "Bloqueio total antifraude ativo"} · ${escapeHtml(blockCategoryLabel(blockCat))}</strong>
+                ${blockReasonText ? `<span>Motivo: ${escapeHtml(blockReasonText)}</span>` : ""}
+                ${acc.blocked_at ? `<small>Aplicado em ${escapeHtml(dateTime(acc.blocked_at))}</small>` : ""}
+              </div>
+            ` : ""}
             <div class="statement-export">
               <label for="statement-month-${escapeHtml(acc.id)}">Mês do extrato
                 <input id="statement-month-${escapeHtml(acc.id)}" type="month" value="${currentMonth()}" required>
@@ -838,16 +959,40 @@ async function openUserModal(userId) {
               <button type="button" class="btn-sm" data-action="download-statement" data-id="${escapeHtml(acc.id)}">Baixar extrato PDF</button>
             </div>
             <div class="btn-group">
-              ${acc.fraud_blocked
-                ? `<button class="btn-sm success" data-action="unblock-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desbloquear Fraude</button>`
-                : `<button class="btn-sm danger" data-action="block-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Bloquear Fraude</button>`}
-              <button class="btn-sm" data-action="limit-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}" data-limit="${escapeHtml(acc.daily_limit)}">Alterar Limite</button>
-              ${acc.status === "active"
-                ? `<button class="btn-sm warn" data-action="close-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desativar Conta</button>`
-                : `<button class="btn-sm success" data-action="reopen-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Reativar Conta</button>`}
+              ${isBlocked
+                ? `<button type="button" class="btn-sm success" data-action="unblock-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desbloquear conta</button>`
+                : (acc.status !== "closed"
+                  ? `<button type="button" class="btn-sm danger" data-action="toggle-block-form" data-id="${escapeHtml(acc.id)}">Bloquear conta</button>`
+                  : "")}
+              <button type="button" class="btn-sm" data-action="limit-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}" data-limit="${escapeHtml(acc.daily_limit)}">Alterar Limite</button>
+              ${acc.status === "closed"
+                ? `<button type="button" class="btn-sm success" data-action="reopen-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Reativar Conta</button>`
+                : `<button type="button" class="btn-sm warn" data-action="close-account" data-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">Desativar Conta</button>`}
             </div>
+            ${!isBlocked && acc.status !== "closed" ? `
+              <form class="inline-action-panel hidden account-block-form" id="block-form-${escapeHtml(acc.id)}" data-account-id="${escapeHtml(acc.id)}" data-user-id="${escapeHtml(u.id)}">
+                <label>Motivo / categoria do bloqueio
+                  <select class="block-category-select" name="category" data-account-id="${escapeHtml(acc.id)}">
+                    <option value="fraud">Suspeita de fraude / golpe</option>
+                    <option value="suspicious_activity">Atividade suspeita / PLD</option>
+                    <option value="judicial">Ordem judicial / cautelar</option>
+                    <option value="administrative">Medida administrativa / KYC</option>
+                    <option value="other">Outro motivo</option>
+                  </select>
+                </label>
+                <div class="block-effect-hint" id="block-hint-${escapeHtml(acc.id)}">${escapeHtml(BLOCK_CATEGORY_EFFECTS.fraud.text)}</div>
+                <label>Justificativa detalhada
+                  <textarea name="reason" maxlength="255" placeholder="Descreva o motivo do bloqueio (obrigatório)..." required></textarea>
+                </label>
+                <div class="btn-group">
+                  <button type="submit" class="btn-sm danger" style="height:36px;padding:0 14px">Confirmar bloqueio</button>
+                  <button type="button" class="btn-sm" data-action="toggle-block-form" data-id="${escapeHtml(acc.id)}" style="height:36px;padding:0 14px">Cancelar</button>
+                </div>
+              </form>
+            ` : ""}
           </div>
-        `).join("") || "<p>Nenhuma conta cadastrada.</p>"}
+        `;
+        }).join("") || "<p>Nenhuma conta cadastrada.</p>"}
       </div>
     `;
     modal.showModal();
@@ -856,28 +1001,137 @@ async function openUserModal(userId) {
   }
 }
 
+document.addEventListener("change", (event) => {
+  const select = event.target.closest(".block-category-select");
+  if (!select) return;
+  const effect = BLOCK_CATEGORY_EFFECTS[select.value] || BLOCK_CATEGORY_EFFECTS.other;
+  const hint = document.getElementById(`block-hint-${select.dataset.accountId}`);
+  if (hint) {
+    hint.textContent = effect.text;
+    hint.classList.toggle("precautionary", Boolean(effect.precautionary));
+  }
+});
+
 document.addEventListener("submit", async (event) => {
-  if (event.target.id !== "edit-user-form") return;
-  event.preventDefault();
-  const userId = event.target.dataset.userId;
-  try {
-    await api(`/admin/users/${userId}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        name: document.getElementById("edit-user-name").value,
-        phone: document.getElementById("edit-user-phone").value,
-        role: document.getElementById("edit-user-role").value
-      })
-    });
-    alert("Usuário atualizado com sucesso!");
-    openUserModal(userId);
-    loadUsers(document.getElementById("user-search").value);
-  } catch (error) {
-    alert(error.message);
+  if (event.target.id === "edit-user-form") {
+    event.preventDefault();
+    const userId = event.target.dataset.userId;
+    try {
+      await api(`/admin/users/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: document.getElementById("edit-user-name").value,
+          phone: document.getElementById("edit-user-phone").value,
+          role: document.getElementById("edit-user-role").value
+        })
+      });
+      alert("Usuário atualizado com sucesso!");
+      openUserModal(userId);
+      loadUsers(document.getElementById("user-search").value);
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
+
+  if (event.target.classList.contains("account-block-form")) {
+    event.preventDefault();
+    const form = event.target;
+    const accountId = form.dataset.accountId;
+    const userId = form.dataset.userId;
+    const category = form.querySelector('[name="category"]').value;
+    const reason = form.querySelector('[name="reason"]').value.trim();
+    if (!reason) return;
+    try {
+      await api(`/admin/accounts/${accountId}/block`, {
+        method: "PUT",
+        body: JSON.stringify({ category, reason })
+      });
+      openUserModal(userId);
+      loadOverview();
+    } catch (error) {
+      alert(error.message);
+    }
+    return;
+  }
+
+  if (event.target.id === "resolve-report-form") {
+    event.preventDefault();
+    const reportId = event.target.dataset.reportId;
+    const status = document.getElementById("resolve-report-status").value;
+    const note = document.getElementById("resolve-report-note").value.trim();
+    const blockCheckbox = document.getElementById("resolve-report-block");
+    const feedback = document.getElementById("resolve-report-feedback");
+    feedback.textContent = "";
+    feedback.className = "modal-feedback";
+    try {
+      await api(`/admin/fraud_reports/${reportId}/resolve`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          status,
+          resolution_note: note,
+          block_account: Boolean(blockCheckbox?.checked)
+        })
+      });
+      document.getElementById("admin-modal").close();
+      loadReports(document.getElementById("report-status-filter").value);
+      loadOverview();
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.classList.add("error");
+    }
+    return;
+  }
+
+  if (event.target.id === "change-password-form") {
+    event.preventDefault();
+    const currentPassword = document.getElementById("cp-current").value;
+    const newPassword = document.getElementById("cp-new").value;
+    const confirmPassword = document.getElementById("cp-confirm").value;
+    const feedback = document.getElementById("cp-feedback");
+    feedback.textContent = "";
+    feedback.className = "modal-feedback";
+
+    if (newPassword.length < 12) {
+      feedback.textContent = "A nova senha deve ter pelo menos 12 caracteres.";
+      feedback.classList.add("error");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      feedback.textContent = "A confirmação da nova senha não confere.";
+      feedback.classList.add("error");
+      return;
+    }
+
+    try {
+      const res = await api(`/users/${operator.id}/password`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+          new_password_confirmation: confirmPassword
+        })
+      });
+      if (res?.access_token) {
+        token = res.access_token;
+        sessionStorage.setItem("pix_admin_token", token);
+      }
+      feedback.textContent = "Senha alterada com sucesso! Outras sessões foram encerradas.";
+      feedback.classList.add("success");
+      event.target.reset();
+    } catch (error) {
+      feedback.textContent = error.message;
+      feedback.classList.add("error");
+    }
   }
 });
 
 document.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-close-modal]")) {
+    document.getElementById("admin-modal").close();
+    return;
+  }
+
   const btn = event.target.closest("button");
   if (btn?.id === "revoke-sessions-btn") {
     const userId = btn.dataset.id;
@@ -911,35 +1165,20 @@ document.addEventListener("click", async (event) => {
       await api(`/admin/refund_requests/${id}/reject`, { method: "POST", body: JSON.stringify({ decision_note: note }) });
       loadRefunds(document.getElementById("refund-status-filter").value);
       loadOverview();
-    } else if (action === "resolve-report-block") {
-      const note = prompt("Motivo do bloqueio antifraude:");
-      if (!note) return;
-      await api(`/admin/fraud_reports/${id}/resolve`, { method: "PATCH", body: JSON.stringify({ status: "resolved", resolution_note: note, block_account: true }) });
-      loadReports(document.getElementById("report-status-filter").value);
-      loadOverview();
-    } else if (action === "resolve-report") {
-      const note = prompt("Parecer da resolução:") || "Analisado e resolvido";
-      await api(`/admin/fraud_reports/${id}/resolve`, { method: "PATCH", body: JSON.stringify({ status: "resolved", resolution_note: note }) });
-      loadReports(document.getElementById("report-status-filter").value);
-      loadOverview();
-    } else if (action === "dismiss-report") {
-      const note = prompt("Motivo do arquivamento:") || "Sem indícios de fraude";
-      await api(`/admin/fraud_reports/${id}/resolve`, { method: "PATCH", body: JSON.stringify({ status: "dismissed", resolution_note: note }) });
-      loadReports(document.getElementById("report-status-filter").value);
-      loadOverview();
+    } else if (action === "open-resolve-report") {
+      openResolveReportModal(id);
     } else if (action === "manage-user") {
       openUserModal(id);
     } else if (action === "download-statement") {
       await downloadAccountStatement(id, document.getElementById(`statement-month-${id}`).value);
-    } else if (action === "block-account") {
-      const reason = prompt("Motivo do bloqueio antifraude:");
-      if (!reason) return;
-      await api(`/admin/accounts/${id}/block_fraud`, { method: "PATCH", body: JSON.stringify({ reason }) });
-      openUserModal(actionTarget.dataset.userId);
+    } else if (action === "toggle-block-form") {
+      const form = document.getElementById(`block-form-${id}`);
+      if (form) form.classList.toggle("hidden");
     } else if (action === "unblock-account") {
-      if (!confirm("Remover bloqueio antifraude desta conta?")) return;
-      await api(`/admin/accounts/${id}/unblock_fraud`, { method: "PATCH" });
+      if (!confirm("Remover o bloqueio ativo desta conta?")) return;
+      await api(`/admin/accounts/${id}/block`, { method: "DELETE" });
       openUserModal(actionTarget.dataset.userId);
+      loadOverview();
     } else if (action === "limit-account") {
       const daily_limit = prompt("Novo limite diário (R$):", actionTarget.dataset.limit || "5000.00");
       if (!daily_limit) return;

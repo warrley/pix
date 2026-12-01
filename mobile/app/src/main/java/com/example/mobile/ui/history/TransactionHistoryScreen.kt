@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.CompareArrows
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Replay
@@ -68,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.mobile.model.FraudReportCategory
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.ui.components.ErrorText
 import com.example.mobile.ui.components.FormField
@@ -103,6 +106,9 @@ fun TransactionHistoryScreen(
     var selectedEntry by remember { mutableStateOf<StatementEntry?>(null) }
     var showRefundForm by remember { mutableStateOf(false) }
     var refundReason by remember { mutableStateOf("") }
+    var showReportForm by remember { mutableStateOf(false) }
+    var reportCategory by remember { mutableStateOf(FraudReportCategory.SCAM) }
+    var reportDescription by remember { mutableStateOf("") }
     var showDateRangePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -327,7 +333,11 @@ fun TransactionHistoryScreen(
                             selectedEntry = entry
                             showRefundForm = false
                             refundReason = ""
+                            showReportForm = false
+                            reportCategory = FraudReportCategory.SCAM
+                            reportDescription = ""
                             viewModel.clearRefundError()
+                            viewModel.clearReportError()
                         }
                     )
                 }
@@ -341,13 +351,14 @@ fun TransactionHistoryScreen(
     // Transaction Details & Refund Bottom Sheet
     selectedEntry?.let { entry ->
         ModalBottomSheet(
-            onDismissRequest = { if (!state.isRefunding) selectedEntry = null },
+            onDismissRequest = { if (!state.isRefunding && !state.isReportingFraud) selectedEntry = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = colors.surface
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -588,6 +599,115 @@ fun TransactionHistoryScreen(
                                 )
                             } else {
                                 Text("Confirmar estorno", color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                if (entry.id in state.reportedTransactionIds) {
+                    Surface(
+                        color = RuWarning.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, RuWarning.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.Flag, contentDescription = null, tint = RuWarning, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "Denúncia enviada para a equipe antifraude.",
+                                color = colors.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                } else if (!showReportForm) {
+                    OutlinedButton(
+                        onClick = {
+                            showReportForm = true
+                            showRefundForm = false
+                            viewModel.clearReportError()
+                        },
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, RuCoralRed.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                    ) {
+                        Icon(Icons.Default.Flag, contentDescription = null, tint = RuCoralRed, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Denunciar fraude / golpe",
+                            color = RuCoralRed,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    HorizontalDivider(color = colors.outline)
+                    Text(
+                        text = "Denunciar fraude ou golpe",
+                        color = colors.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FraudReportCategory.entries.forEach { cat ->
+                            FilterChipItem(
+                                label = cat.label,
+                                selected = reportCategory == cat,
+                                onClick = { reportCategory = cat }
+                            )
+                        }
+                    }
+                    FormField(
+                        value = reportDescription,
+                        onValueChange = { reportDescription = it.take(500) },
+                        label = "Descreva o ocorrido",
+                        placeholder = "Explique o motivo da denúncia contra esta conta",
+                        enabled = !state.isReportingFraud
+                    )
+                    ErrorText(state.reportError)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showReportForm = false },
+                            enabled = !state.isReportingFraud,
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Cancelar", color = colors.onSurface)
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.reportFraud(entry, reportCategory, reportDescription) {
+                                    showReportForm = false
+                                    reportDescription = ""
+                                }
+                            },
+                            enabled = !state.isReportingFraud,
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = RuCoralRed),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (state.isReportingFraud) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text("Enviar denúncia", color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

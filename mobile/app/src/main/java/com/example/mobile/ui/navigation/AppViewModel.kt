@@ -43,6 +43,8 @@ sealed interface Screen {
     data class FinancialSummary(val accountId: Long) : Screen
     data class TransactionHistory(val accountId: Long, val balance: String) : Screen
     data object EditProfile : Screen
+    data object ChangePassword : Screen
+    data object SecurityCenter : Screen
     data class UnderDevelopment(val featureName: String) : Screen
 }
 

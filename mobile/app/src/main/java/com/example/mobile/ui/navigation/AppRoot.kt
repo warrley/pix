@@ -17,6 +17,8 @@ import com.example.mobile.ui.pix.PixKeysScreen
 import com.example.mobile.ui.pix.PixQrScanScreen
 import com.example.mobile.ui.pix.ScheduledTransfersScreen
 import com.example.mobile.ui.profile.EditProfileScreen
+import com.example.mobile.ui.security.ChangePasswordScreen
+import com.example.mobile.ui.security.SecurityCenterScreen
 import com.example.mobile.ui.summary.FinancialSummaryScreen
 import com.example.mobile.ui.transfer.TransferScreen
 
@@ -43,6 +45,12 @@ fun AppRoot(viewModel: AppViewModel = viewModel(factory = AppViewModel.Factory))
             },
             onOpenEditProfile = {
                 viewModel.navigate(Screen.EditProfile)
+            },
+            onOpenChangePassword = {
+                viewModel.navigate(Screen.ChangePassword)
+            },
+            onOpenSecurityCenter = {
+                viewModel.navigate(Screen.SecurityCenter)
             },
             onOpenSummary = { accountId ->
                 viewModel.navigate(Screen.FinancialSummary(accountId))
@@ -173,7 +181,15 @@ fun AppRoot(viewModel: AppViewModel = viewModel(factory = AppViewModel.Factory))
                 onBack = viewModel::back
             )
         }
-        Screen.EditProfile -> EditProfileScreen(onBack = viewModel::back)
+        Screen.EditProfile -> EditProfileScreen(
+            onOpenChangePassword = { viewModel.navigate(Screen.ChangePassword) },
+            onBack = viewModel::back
+        )
+        Screen.ChangePassword -> ChangePasswordScreen(onBack = viewModel::back)
+        Screen.SecurityCenter -> SecurityCenterScreen(
+            onOpenChangePassword = { viewModel.navigate(Screen.ChangePassword) },
+            onBack = viewModel::back
+        )
         is Screen.UnderDevelopment -> UnderDevelopmentScreen(
             featureName = current.featureName,
             onBack = viewModel::back

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.Pix
 import androidx.compose.material.icons.filled.QrCode2
@@ -44,7 +45,9 @@ import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -109,6 +113,8 @@ fun HomeScreen(
     onOpenTransfer: (Long, String) -> Unit,
     onOpenHistory: (Long, String) -> Unit,
     onOpenEditProfile: () -> Unit,
+    onOpenChangePassword: () -> Unit = {},
+    onOpenSecurityCenter: () -> Unit = {},
     onOpenSummary: (Long) -> Unit,
     onOpenUnderDevelopment: (String) -> Unit,
     viewModelKey: String,
@@ -198,7 +204,7 @@ fun HomeScreen(
                 onNotificationsClick = { showNotificationsSheet = true },
                 onToggleBalance = viewModel::toggleBalanceVisibility,
                 onHelpClick = { onOpenUnderDevelopment("Ajuda") },
-                onSecurityClick = { onOpenUnderDevelopment("Central de Segurança") },
+                onSecurityClick = onOpenSecurityCenter,
                 onCaixinhasClick = { onOpenUnderDevelopment("Caixinhas") },
                 onSummaryPromoClick = {
                     selectedAccount?.let { onOpenSummary(it.id) }
@@ -222,6 +228,56 @@ fun HomeScreen(
                         onCreateAccount = viewModel::createAccount
                     )
                 } else {
+                    if (selectedAccount.isBlocked) {
+                        Surface(
+                            color = RuCoralRed.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, RuCoralRed.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = RuCoralRed,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        text = if (selectedAccount.fraudBlocked) {
+                                            "Conta bloqueada preventivamente"
+                                        } else {
+                                            "Conta com bloqueio cautelar"
+                                        },
+                                        color = RuCoralRed,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    selectedAccount.effectiveBlockReason?.let { reason ->
+                                        Text(
+                                            text = "Motivo: $reason",
+                                            color = colors.onSurface,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                    Text(
+                                        text = if (selectedAccount.fraudBlocked) {
+                                            "Envios e recebimentos Pix estão temporariamente suspensos."
+                                        } else {
+                                            "Envios Pix estão temporariamente suspensos."
+                                        },
+                                        color = colors.onSurfaceVariant,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // "Saldo em conta" section — tap to open Transaction History (Nubank style)
                     BalanceSection(
                         account = selectedAccount,
@@ -673,16 +729,52 @@ fun HomeScreen(
                     }
                 )
 
-                if (biometricAvailable) {
-                    HorizontalDivider(color = colors.outline)
+                HorizontalDivider(color = colors.outline)
 
-                    Text(
-                        text = "Segurança",
-                        color = colors.onSurfaceVariant,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
+                Text(
+                    text = "Segurança",
+                    color = colors.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        showProfileSheet = false
+                        onOpenChangePassword()
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Alterar senha", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                }
 
+                OutlinedButton(
+                    onClick = {
+                        showProfileSheet = false
+                        onOpenSecurityCenter()
+                    },
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.VerifiedUser,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Central de Segurança e Denúncias", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                }
+
+                if (biometricAvailable) {
                     NotificationToggleRow(
                         title = "Entrar com biometria (digital)",
                         subtitle = if (state.biometricEnabled) "Ativada para próximos logins" else "Use sua digital na tela de login",

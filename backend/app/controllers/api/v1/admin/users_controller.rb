@@ -26,6 +26,9 @@ module Api
                 status: account.status,
                 fraud_blocked: account.fraud_blocked,
                 fraud_block_reason: account.fraud_block_reason,
+                block_category: account.block_category,
+                block_reason: account.block_reason,
+                blocked_at: account.blocked_at&.iso8601,
                 balance_cents: account.balance_cents,
                 daily_limit: account.daily_limit.to_s,
                 pix_keys: account.pix_keys.map do |key|

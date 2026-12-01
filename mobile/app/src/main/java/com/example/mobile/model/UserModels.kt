@@ -25,6 +25,51 @@ data class UserUpdateRequest(
 data class UserUpdateBody(val user: UserUpdateRequest)
 
 @Serializable
+data class PasswordChangeRequest(
+    @SerialName("current_password") val currentPassword: String,
+    @SerialName("new_password") val newPassword: String,
+    @SerialName("new_password_confirmation") val newPasswordConfirmation: String
+)
+
+enum class FraudReportCategory(val apiValue: String, val label: String) {
+    SCAM("scam", "Golpe / Fraude"),
+    PHISHING("phishing", "Phishing / Link falso"),
+    IMPERSONATION("impersonation", "Falsa identidade"),
+    SUSPICIOUS_ACTIVITY("suspicious_activity", "Atividade suspeita"),
+    OTHER("other", "Outro");
+
+    companion object {
+        fun labelFor(value: String?): String =
+            entries.firstOrNull { it.apiValue == value }?.label ?: (value ?: "Outro")
+    }
+}
+
+@Serializable
+data class FraudReportCreateRequest(
+    @SerialName("pix_key") val pixKey: String? = null,
+    @SerialName("transaction_id") val transactionId: Long? = null,
+    @SerialName("reported_account_id") val reportedAccountId: Long? = null,
+    val category: String = FraudReportCategory.SCAM.apiValue,
+    val description: String
+)
+
+@Serializable
+data class FraudReportResponse(
+    val id: Long,
+    @SerialName("reported_account_id") val reportedAccountId: Long,
+    @SerialName("reported_account_number") val reportedAccountNumber: String? = null,
+    @SerialName("reported_owner_name") val reportedOwnerName: String? = null,
+    @SerialName("transaction_id") val transactionId: Long? = null,
+    @SerialName("transaction_end_to_end_id") val transactionEndToEndId: String? = null,
+    val category: String = "scam",
+    val description: String = "",
+    val status: String = "pending",
+    @SerialName("resolution_note") val resolutionNote: String? = null,
+    @SerialName("reviewed_at") val reviewedAt: String? = null,
+    @SerialName("created_at") val createdAt: String? = null
+)
+
+@Serializable
 data class SignUpRequest(
     val name: String,
     val email: String,

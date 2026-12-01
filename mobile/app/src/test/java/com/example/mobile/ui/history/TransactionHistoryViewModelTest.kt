@@ -1,10 +1,13 @@
 package com.example.mobile.ui.history
 
 import com.example.mobile.model.Counterparty
+import com.example.mobile.model.FraudReportCategory
+import com.example.mobile.model.FraudReportResponse
 import com.example.mobile.model.StatementEntry
 import com.example.mobile.model.TransferReceipt
 import com.example.mobile.model.TransferRequest
 import com.example.mobile.network.ApiException
+import com.example.mobile.repository.FraudReportRepository
 import com.example.mobile.repository.TransferRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -120,5 +123,44 @@ class TransactionHistoryViewModelTest {
 
         vm.refundTransaction(sampleEntries[0], "Erro") {}
         assertEquals("Saldo insuficiente no destino", vm.uiState.value.refundError)
+    }
+
+    @Test
+    fun reportFraud_submitsReportLinkedToTransaction() {
+        val transferRepo = FakeTransferRepository(sampleEntries)
+        var reportedTxId: Long? = null
+        val fraudRepo = object : FraudReportRepository {
+            override suspend fun listReports() = Result.success(emptyList<FraudReportResponse>())
+            override suspend fun reportByPixKey(pixKey: String, category: String, description: String) =
+                Result.failure<FraudReportResponse>(UnsupportedOperationException())
+            override suspend fun reportByTransaction(
+                transactionId: Long,
+                category: String,
+                description: String
+            ): Result<FraudReportResponse> {
+                reportedTxId = transactionId
+                return Result.success(
+                    FraudReportResponse(
+                        id = 77L,
+                        reportedAccountId = 22L,
+                        transactionId = transactionId,
+                        category = category,
+                        description = description
+                    )
+                )
+            }
+        }
+        val vm = TransactionHistoryViewModel(1L, transferRepo, fraudRepo)
+
+        vm.reportFraud(sampleEntries[0], FraudReportCategory.SCAM, "oi") {}
+        assertNotNull(vm.uiState.value.reportError)
+
+        var succeeded = false
+        vm.reportFraud(sampleEntries[0], FraudReportCategory.SCAM, "Compra falsa sem entrega") {
+            succeeded = true
+        }
+        assertEquals(1L, reportedTxId)
+        assertEquals(true, succeeded)
+        assertEquals(true, 1L in vm.uiState.value.reportedTransactionIds)
     }
 }

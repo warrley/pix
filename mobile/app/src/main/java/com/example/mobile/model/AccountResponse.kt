@@ -48,10 +48,18 @@ data class AccountResponse(
     /** Decimal string such as "1500.50"; never parsed through floating point. */
     val balance: String = "0.00",
     val status: String = "active",
+    @SerialName("fraud_blocked") val fraudBlocked: Boolean = false,
+    @SerialName("fraud_block_reason") val fraudBlockReason: String? = null,
+    @SerialName("block_category") val blockCategory: String? = null,
+    @SerialName("block_reason") val blockReason: String? = null,
+    @SerialName("blocked_at") val blockedAt: String? = null,
     @SerialName("user_id") val userId: Long? = null
 ) {
     val balanceAmount: BigDecimal get() = balance.toBigDecimalOrNull() ?: BigDecimal.ZERO
-    val isActive: Boolean get() = status == "active"
+    val isBlocked: Boolean get() = fraudBlocked || status == "blocked"
+    val isActive: Boolean get() = status == "active" && !fraudBlocked
+    val effectiveBlockReason: String?
+        get() = blockReason?.takeIf { it.isNotBlank() } ?: fraudBlockReason?.takeIf { it.isNotBlank() }
 }
 
 @Serializable

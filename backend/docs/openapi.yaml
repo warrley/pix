@@ -30,6 +30,7 @@ tags:
   - name: Accounts
   - name: PIX keys
   - name: Transfers
+  - name: Fraud Reports
   - name: Reports
   - name: Admin
 security:
@@ -214,6 +215,73 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /api/v1/users/{id}/password:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      tags: [Users]
+      summary: Altera a senha do usuário autenticado
+      description: Valida a senha atual, atualiza a senha, revoga sessões anteriores e retorna um novo token Bearer rotacionado.
+      operationId: changeUserPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeBody'
+      responses:
+        '200':
+          description: Senha atualizada e novo token emitido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessTokenResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Muitas tentativas de alteração de senha
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+
+  /api/v1/fraud_reports:
+    get:
+      tags: [Fraud Reports]
+      summary: Lista as denúncias enviadas pelo usuário autenticado
+      operationId: listFraudReports
+      responses:
+        '200':
+          description: Lista de denúncias do usuário
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FraudReportListResponse'
+    post:
+      tags: [Fraud Reports]
+      summary: Registra uma denúncia de fraude contra uma conta ou transação
+      description: Permite informar `pix_key`, `transaction_id` ou `reported_account_id` para identificar a conta denunciada.
+      operationId: createFraudReport
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FraudReportCreateBody'
+      responses:
+        '201':
+          description: Denúncia registrada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FraudReportResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Já existe uma denúncia em aberto para esta transação
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
   /api/v1/users/{user_id}/accounts:
     parameters:
       - $ref: '#/components/parameters/UserIdPath'
@@ -320,12 +388,82 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/accounts/{id}/block:
+    parameters:
+      - $ref: '#/components/parameters/AccountId'
+    put:
+      tags: [Accounts]
+      summary: Bloqueia uma conta especificando categoria e motivo
+      description: Categorias `fraud` e `suspicious_activity` aplicam bloqueio total antifraude (envios e recebimentos). Categorias `judicial`, `administrative` e `other` aplicam bloqueio cautelar (impede saídas mantendo recebimentos conforme BACEN).
+      operationId: blockAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountBlockBody'
+            example:
+              category: fraud
+              reason: Suspected phishing attack
+      responses:
+        '200':
+          description: Conta bloqueada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Não é possível bloquear uma conta encerrada
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    patch:
+      tags: [Accounts]
+      summary: Bloqueia uma conta especificando categoria e motivo
+      operationId: patchBlockAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountBlockBody'
+      responses:
+        '200':
+          description: Conta bloqueada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Não é possível bloquear uma conta encerrada
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      tags: [Accounts]
+      summary: Remove qualquer bloqueio ativo da conta
+      operationId: unblockAccount
+      responses:
+        '200':
+          description: Conta desbloqueada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
   /api/v1/accounts/{id}/block_fraud:
     parameters:
       - $ref: '#/components/parameters/AccountId'
     patch:
+      deprecated: true
       tags: [Accounts]
-      summary: Bloqueia uma conta por suspeita de fraude
+      summary: '[Legado] Bloqueia uma conta por suspeita de fraude (prefira PUT /api/v1/accounts/{id}/block)'
       operationId: blockAccountForFraud
       requestBody:
         required: true
@@ -353,8 +491,9 @@ paths:
     parameters:
       - $ref: '#/components/parameters/AccountId'
     patch:
+      deprecated: true
       tags: [Accounts]
-      summary: Remove o bloqueio por fraude
+      summary: '[Legado] Remove o bloqueio por fraude (prefira DELETE /api/v1/accounts/{id}/block)'
       operationId: unblockAccountForFraud
       responses:
         '200':
@@ -1207,7 +1346,14 @@ components:
             email: {type: string, format: email}
             doc_id: {type: string, pattern: '^\d{11}(\d{3})?$'}
             phone: {type: [string, 'null'], pattern: '^\+55\d{10,11}$'}
-            password: {type: string, format: password, minLength: 12, maxLength: 128}
+
+    PasswordChangeBody:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, maxLength: 128}
+        new_password: {type: string, format: password, minLength: 12, maxLength: 128}
+        new_password_confirmation: {type: string, format: password, minLength: 12, maxLength: 128}
 
     Account:
       type: object
@@ -1225,8 +1371,22 @@ components:
         fraud_blocked: {type: boolean}
         fraud_blocked_at: {type: [string, 'null'], format: date-time}
         fraud_block_reason: {type: [string, 'null'], maxLength: 255}
+        block_category:
+          type: [string, 'null']
+          enum: [fraud, suspicious_activity, judicial, administrative, other, null]
+        block_reason: {type: [string, 'null'], maxLength: 255}
+        blocked_at: {type: [string, 'null'], format: date-time}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
+
+    AccountBlockBody:
+      type: object
+      required: [category, reason]
+      properties:
+        category:
+          type: string
+          enum: [fraud, suspicious_activity, judicial, administrative, other]
+        reason: {type: string, minLength: 1, maxLength: 255}
 
     AccountCreateBody:
       type: object
@@ -1613,4 +1773,54 @@ components:
       required: [data, error]
       properties:
         data: {$ref: '#/components/schemas/UserTransactionsReport'}
+        error: {type: 'null'}
+
+    FraudReport:
+      type: object
+      required: [id, reported_account_id, category, description, status, created_at]
+      properties:
+        id: {type: integer}
+        reported_account_id: {type: integer}
+        reported_account_number: {type: [string, 'null']}
+        reported_owner_name: {type: [string, 'null']}
+        transaction_id: {type: [integer, 'null']}
+        transaction_end_to_end_id: {type: [string, 'null']}
+        category:
+          type: string
+          enum: [scam, phishing, impersonation, suspicious_activity, other]
+        description: {type: string, maxLength: 500}
+        status:
+          type: string
+          enum: [pending, under_review, resolved, dismissed]
+        resolution_note: {type: [string, 'null'], maxLength: 255}
+        reviewed_at: {type: [string, 'null'], format: date-time}
+        created_at: {type: string, format: date-time}
+
+    FraudReportCreateBody:
+      type: object
+      required: [description]
+      properties:
+        reported_account_id: {type: integer, minimum: 1}
+        pix_key: {type: string, maxLength: 77}
+        transaction_id: {type: integer, minimum: 1}
+        category:
+          type: string
+          enum: [scam, phishing, impersonation, suspicious_activity, other]
+          default: scam
+        description: {type: string, minLength: 1, maxLength: 500}
+
+    FraudReportResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data: {$ref: '#/components/schemas/FraudReport'}
+        error: {type: 'null'}
+
+    FraudReportListResponse:
+      type: object
+      required: [data, error]
+      properties:
+        data:
+          type: array
+          items: {$ref: '#/components/schemas/FraudReport'}
         error: {type: 'null'}

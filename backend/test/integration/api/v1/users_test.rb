@@ -132,4 +132,100 @@ class Api::V1::UsersTest < ActionDispatch::IntegrationTest
     assert_nil response.parsed_body["data"]
     assert response.parsed_body["errors"].key?("base")
   end
+
+  test "PATCH /api/v1/users/:id/password updates password, revokes previous tokens, and rotates current token" do
+    user = users(:two)
+    user.update!(password: "current-secret-passphrase")
+    old_token = ApiAccessToken.issue!(user: user).first
+    other_device_token = ApiAccessToken.issue!(user: user).first
+
+    patch password_api_v1_user_path(user),
+      params: {
+        current_password: "current-secret-passphrase",
+        new_password: "brand-new-secret-passphrase",
+        new_password_confirmation: "brand-new-secret-passphrase"
+      },
+      headers: { "Authorization" => "Bearer #{old_token}" },
+      as: :json
+
+    assert_response :ok
+    assert_equal "no-store", response.headers["Cache-Control"]
+    rotated_token = response.parsed_body.dig("data", "access_token")
+    assert rotated_token.present?
+    assert_not_equal old_token, rotated_token
+    assert_nil ApiAccessToken.authenticate(old_token)
+    assert_nil ApiAccessToken.authenticate(other_device_token)
+    assert_not_nil ApiAccessToken.authenticate(rotated_token)
+    assert user.reload.authenticate_password("brand-new-secret-passphrase")
+  end
+
+  test "PATCH /api/v1/users/:id/password rejects wrong current password" do
+    user = users(:two)
+    user.update!(password: "current-secret-passphrase")
+    token = ApiAccessToken.issue!(user: user).first
+
+    patch password_api_v1_user_path(user),
+      params: {
+        current_password: "wrong-passphrase-123",
+        new_password: "brand-new-secret-passphrase",
+        new_password_confirmation: "brand-new-secret-passphrase"
+      },
+      headers: { "Authorization" => "Bearer #{token}" },
+      as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "password.invalid_current", response.parsed_body["code"]
+    assert_not_nil ApiAccessToken.authenticate(token)
+  end
+
+  test "PATCH /api/v1/users/:id/password rejects mismatched confirmation and unchanged password" do
+    user = users(:two)
+    user.update!(password: "current-secret-passphrase")
+    token = ApiAccessToken.issue!(user: user).first
+
+    patch password_api_v1_user_path(user),
+      params: {
+        current_password: "current-secret-passphrase",
+        new_password: "brand-new-secret-passphrase",
+        new_password_confirmation: "something-else-123456"
+      },
+      headers: { "Authorization" => "Bearer #{token}" },
+      as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "password.confirmation_mismatch", response.parsed_body["code"]
+
+    patch password_api_v1_user_path(user),
+      params: {
+        current_password: "current-secret-passphrase",
+        new_password: "current-secret-passphrase",
+        new_password_confirmation: "current-secret-passphrase"
+      },
+      headers: { "Authorization" => "Bearer #{token}" },
+      as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "password.unchanged", response.parsed_body["code"]
+  end
+
+  test "PATCH /api/v1/users/:id ignores password changes on general profile update" do
+    user = users(:two)
+    user.update!(password: "current-secret-passphrase")
+    token = ApiAccessToken.issue!(user: user).first
+
+    patch api_v1_user_path(user),
+      params: {
+        user: {
+          name: "Renamed User",
+          password: "sneaky-new-passphrase"
+        }
+      },
+      headers: { "Authorization" => "Bearer #{token}" },
+      as: :json
+
+    assert_response :ok
+    assert_equal "Renamed User", user.reload.name
+    assert user.authenticate_password("current-secret-passphrase")
+    assert_not user.authenticate_password("sneaky-new-passphrase")
+  end
 end
