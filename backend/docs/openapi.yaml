@@ -420,29 +420,6 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
-    patch:
-      tags: [Accounts]
-      summary: Bloqueia uma conta especificando categoria e motivo
-      operationId: patchBlockAccount
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AccountBlockBody'
-      responses:
-        '200':
-          description: Conta bloqueada com sucesso
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccountResponse'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          description: Não é possível bloquear uma conta encerrada
-        '422':
-          $ref: '#/components/responses/ValidationError'
     delete:
       tags: [Accounts]
       summary: Remove qualquer bloqueio ativo da conta
@@ -456,58 +433,6 @@ paths:
                 $ref: '#/components/schemas/AccountResponse'
         '404':
           $ref: '#/components/responses/NotFound'
-
-  /api/v1/accounts/{id}/block_fraud:
-    parameters:
-      - $ref: '#/components/parameters/AccountId'
-    patch:
-      deprecated: true
-      tags: [Accounts]
-      summary: '[Legado] Bloqueia uma conta por suspeita de fraude (prefira PUT /api/v1/accounts/{id}/block)'
-      operationId: blockAccountForFraud
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FraudBlockBody'
-            example:
-              reason: Suspected phishing attack
-      responses:
-        '200':
-          description: Conta marcada como bloqueada por fraude
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccountResponse'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-
-  /api/v1/accounts/{id}/unblock_fraud:
-    parameters:
-      - $ref: '#/components/parameters/AccountId'
-    patch:
-      deprecated: true
-      tags: [Accounts]
-      summary: '[Legado] Remove o bloqueio por fraude (prefira DELETE /api/v1/accounts/{id}/block)'
-      operationId: unblockAccountForFraud
-      responses:
-        '200':
-          description: Conta desbloqueada para fraude
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AccountResponse'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          $ref: '#/components/responses/ValidationError'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
 
   /api/v1/accounts/{id}/limit:
     parameters:
@@ -1398,12 +1323,6 @@ components:
           properties:
             user_id: {type: integer, minimum: 1}
             agency_number: {type: string, maxLength: 10, default: '0001'}
-
-    FraudBlockBody:
-      type: object
-      required: [reason]
-      properties:
-        reason: {type: string, minLength: 1, maxLength: 255}
 
     AccountLimitRequest:
       type: object

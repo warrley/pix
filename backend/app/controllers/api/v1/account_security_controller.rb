@@ -6,6 +6,10 @@ module Api
       before_action -> { require_api_scope!("accounts:admin") }
 
       def block
+        if @account.closed?
+          return render_error("Cannot block a closed account", status: :conflict, code: "account.closed")
+        end
+
         category = params[:category].to_s.strip
         unless Account::BLOCK_CATEGORIES.include?(category)
           return render_error(
@@ -13,40 +17,6 @@ module Api
             status: :unprocessable_entity,
             code: "account.invalid_block_category"
           )
-        end
-
-        perform_block(category: category)
-      end
-
-      def unblock
-        if @account.release_block
-          Security::AuditLogger.record(event: "account_unblocked", actor: current_user, resource: @account, request: request)
-          render_success(@account)
-        else
-          render_error(@account.errors.to_hash)
-        end
-      end
-
-      # Legacy alias kept for backward compatibility (defaults category to "fraud").
-      def block_fraud
-        perform_block(category: "fraud")
-      end
-
-      # Legacy alias kept for backward compatibility.
-      def unblock_fraud
-        if @account.release_block
-          Security::AuditLogger.record(event: "account_fraud_unblocked", actor: current_user, resource: @account, request: request)
-          render_success(@account)
-        else
-          render_error(@account.errors.to_hash)
-        end
-      end
-
-      private
-
-      def perform_block(category:)
-        if @account.closed?
-          return render_error("Cannot block a closed account", status: :conflict, code: "account.closed")
         end
 
         reason = params[:reason].to_s.strip
@@ -62,6 +32,17 @@ module Api
           render_error(@account.errors.to_hash)
         end
       end
+
+      def unblock
+        if @account.release_block
+          Security::AuditLogger.record(event: "account_unblocked", actor: current_user, resource: @account, request: request)
+          render_success(@account)
+        else
+          render_error(@account.errors.to_hash)
+        end
+      end
+
+      private
 
       def set_account
         @account = Account.find(params[:id])

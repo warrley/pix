@@ -155,14 +155,14 @@ class Api::V1::AdminDashboardTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal 0, @customer.api_access_tokens.active.count
 
-    patch "/api/v1/admin/accounts/#{@customer_account.id}/block_fraud",
-      params: { reason: "Suspected fraud" },
+    put "/api/v1/admin/accounts/#{@customer_account.id}/block",
+      params: { category: "fraud", reason: "Suspected fraud" },
       headers: @headers,
       as: :json
     assert_response :ok
     assert @customer_account.reload.fraud_blocked?
 
-    patch "/api/v1/admin/accounts/#{@customer_account.id}/unblock_fraud",
+    delete "/api/v1/admin/accounts/#{@customer_account.id}/block",
       headers: @headers,
       as: :json
     assert_response :ok

@@ -66,8 +66,8 @@ class Api::V1::AuthenticationTest < ActionDispatch::IntegrationTest
     user = create_authenticated_user
     token = ApiAccessToken.issue!(user: user).first
 
-    patch block_fraud_api_v1_account_path(accounts(:one)),
-      params: { reason: "Unauthorized" }, headers: bearer_headers(token), as: :json
+    put block_api_v1_account_path(accounts(:one)),
+      params: { category: "fraud", reason: "Unauthorized" }, headers: bearer_headers(token), as: :json
 
     assert_response :forbidden
   end
